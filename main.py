@@ -1,7 +1,11 @@
+import threading
+
 import flet as ft
 
 from models import Note
 from storage import load_notes, save_notes
+
+SAVE_DELAY = 0.5  # seconds of silence before autosave
 
 
 class LeafNoteApp:
@@ -9,6 +13,14 @@ class LeafNoteApp:
         self.page = page
         self.notes: list[Note] = load_notes()
         self.current: Note | None = None
+
+        self._save_timer: threading.Timer | None = None
+        self._save_lock = threading.Lock()
+        self._dirty = False
+
+        # Intercept window close so pending changes are flushed first.
+        page.window.prevent_close = True
+        page.window.on_event = self.on_window_event
 
         self._build_ui()
         self.refresh_list()
@@ -82,6 +94,31 @@ class LeafNoteApp:
             on_click=lambda e, n=note: self.select_note(n),
         )
 
+    # ---------- saving ----------
+    def schedule_save(self):
+        """Mark data dirty and (re)start the debounce timer."""
+        self._dirty = True
+        if self._save_timer is not None:
+            self._save_timer.cancel()
+        self._save_timer = threading.Timer(SAVE_DELAY, self.flush)
+        self._save_timer.daemon = True
+        self._save_timer.start()
+
+    def flush(self):
+        """Write to disk now if there are unsaved changes."""
+        timer = self._save_timer
+        if timer is not None:
+            timer.cancel()
+        with self._save_lock:
+            if not self._dirty:
+                return
+            self._dirty = False
+            save_notes(list(self.notes))
+
+    def save_now(self):
+        self._dirty = True
+        self.flush()
+
     # ---------- state ----------
     def _ordered(self) -> list[Note]:
         return sorted(self.notes, key=lambda n: n.updated_at, reverse=True)
@@ -99,6 +136,7 @@ class LeafNoteApp:
         self.page.update()
 
     def select_note(self, note: Note):
+        self.flush()  # don't leave edits to the previous note unsaved
         self.current = note
         self.title_field.value = note.title
         self.body_field.value = note.content
@@ -111,25 +149,30 @@ class LeafNoteApp:
     def new_note(self, e=None):
         note = Note()
         self.notes.append(note)
-        save_notes(self.notes)
+        self.save_now()
         self.select_note(note)
 
     def on_title_change(self, e):
         if self.current is None:
             return
         self.current.title = e.control.value
-        self._touch_and_save()
+        self._touch()
 
     def on_body_change(self, e):
         if self.current is None:
             return
         self.current.content = e.control.value
-        self._touch_and_save()
+        self._touch()
 
-    def _touch_and_save(self):
+    def _touch(self):
         self.current.touch()
-        save_notes(self.notes)  # simple save-on-change; replaced by debounced autosave next
+        self.schedule_save()
         self.refresh_list()
+
+    async def on_window_event(self, e: ft.WindowEvent):
+        if e.type == ft.WindowEventType.CLOSE:
+            self.flush()
+            await self.page.window.destroy()
 
 
 def main(page: ft.Page):
