@@ -60,6 +60,7 @@ class LeafNoteApp:
             text_size=24,
             border=ft.NoInputBorder(),
             on_change=self.on_title_change,
+            expand=True
         )
         self.body_field = ft.TextField(
             hint_text="Start writing...",
@@ -68,10 +69,21 @@ class LeafNoteApp:
             border=ft.NoInputBorder(),
             on_change=self.on_body_change,
         )
+        self.delete_button = ft.IconButton(
+            icon=ft.Icons.DELETE_OUTLINE,
+            tooltip="Delete note",
+            on_click=self.confirm_delete,
+        )
         editor = ft.Container(
             expand=True,
             padding=24,
-            content=ft.Column(expand=True, controls=[self.title_field, self.body_field]),
+            content=ft.Column(
+                expand=True,
+                controls=[
+                    ft.Row(controls=[self.title_field, self.delete_button]),
+                    self.body_field,
+                ],
+            ),
         )
 
         self.page.add(
@@ -133,6 +145,7 @@ class LeafNoteApp:
         self.body_field.value = ""
         self.title_field.disabled = True
         self.body_field.disabled = True
+        self.delete_button.disabled = True
         self.page.update()
 
     def select_note(self, note: Note):
@@ -142,6 +155,7 @@ class LeafNoteApp:
         self.body_field.value = note.content
         self.title_field.disabled = False
         self.body_field.disabled = False
+        self.delete_button.disabled = False
         self.refresh_list()
         self.page.update()
 
@@ -151,6 +165,44 @@ class LeafNoteApp:
         self.notes.append(note)
         self.save_now()
         self.select_note(note)
+
+    def confirm_delete(self, e=None):
+        if self.current is None:
+            return
+        name = self.current.title or "Untitled"
+
+        def cancel(_):
+            self.page.pop_dialog()
+
+        def confirm(_):
+            self.page.pop_dialog()
+            self.delete_current()
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Delete note?"),
+                content=ft.Text(f'"{name}" will be permanently deleted.'),
+                actions=[
+                    ft.TextButton(content="Cancel", on_click=cancel),
+                    ft.TextButton(content="Delete", on_click=confirm),
+                ],
+                actions_alignment=ft.MainAxisAlignment.END,
+            )
+        )
+
+    def delete_current(self):
+        if self.current is None:
+            return
+        self.notes = [n for n in self.notes if n.id != self.current.id]
+        self.current = None
+        self.save_now()
+        remaining = self._ordered()
+        if remaining:
+            self.select_note(remaining[0])
+        else:
+            self.refresh_list()
+            self.show_empty()
 
     def on_title_change(self, e):
         if self.current is None:
