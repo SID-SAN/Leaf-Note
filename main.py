@@ -13,6 +13,7 @@ class LeafNoteApp:
         self.page = page
         self.notes: list[Note] = load_notes()
         self.current: Note | None = None
+        self.query = ""
 
         self._save_timer: threading.Timer | None = None
         self._save_lock = threading.Lock()
@@ -35,7 +36,8 @@ class LeafNoteApp:
             hint_text="Search notes",
             prefix_icon=ft.Icons.SEARCH,
             dense=True,
-        )  # wired up in a later commit
+            on_change=self.on_search_change,
+        )
         self.new_button = ft.Button("New note", icon=ft.Icons.ADD, on_click=self.new_note)
         self.notes_list = ft.ListView(expand=True, spacing=4)
 
@@ -135,8 +137,20 @@ class LeafNoteApp:
     def _ordered(self) -> list[Note]:
         return sorted(self.notes, key=lambda n: n.updated_at, reverse=True)
 
+    def _visible(self) -> list[Note]:
+        q = self.query.strip().lower()
+        notes = self._ordered()
+        if not q:
+            return notes
+        return [n for n in notes if q in n.title.lower() or q in n.content.lower()]
+
     def refresh_list(self):
-        self.notes_list.controls = [self._note_tile(n) for n in self._ordered()]
+        visible = self._visible()
+        if visible:
+            self.notes_list.controls = [self._note_tile(n) for n in visible]
+        else:
+            msg = "No matching notes" if self.query.strip() else "No notes yet"
+            self.notes_list.controls = [ft.Text(msg, italic=True)]
         self.notes_list.update()
 
     def show_empty(self):
@@ -160,7 +174,14 @@ class LeafNoteApp:
         self.page.update()
 
     # ---------- handlers ----------
+
+    def on_search_change(self, e):
+        self.query = e.control.value or ""
+        self.refresh_list()
+
     def new_note(self, e=None):
+        self.search.value = ""
+        self.query = ""
         note = Note()
         self.notes.append(note)
         self.save_now()
