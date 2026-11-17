@@ -29,3 +29,20 @@ def save_notes(notes: list[Note], path: Path = NOTES_FILE) -> None:
     data = [note.to_dict() for note in notes]
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)  # atomic: a crash mid-write can't corrupt notes.json
+
+SETTINGS_FILE = DATA_DIR / "settings.json"
+
+
+def load_settings(path: Path = SETTINGS_FILE) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_settings(settings: dict, path: Path = SETTINGS_FILE) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    os.replace(tmp, path)

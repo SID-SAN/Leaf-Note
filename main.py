@@ -3,7 +3,7 @@ import threading
 import flet as ft
 
 from models import Note
-from storage import load_notes, save_notes
+from storage import load_notes, load_settings, save_notes, save_settings
 
 SAVE_DELAY = 0.5  # seconds of silence before autosave
 
@@ -14,6 +14,10 @@ class LeafNoteApp:
         self.notes: list[Note] = load_notes()
         self.current: Note | None = None
         self.query = ""
+        self.settings = load_settings()
+        page.theme_mode = (
+            ft.ThemeMode.DARK if self.settings.get("theme") == "dark" else ft.ThemeMode.LIGHT
+        )
 
         self._save_timer: threading.Timer | None = None
         self._save_lock = threading.Lock()
@@ -41,6 +45,9 @@ class LeafNoteApp:
         self.new_button = ft.Button("New note", icon=ft.Icons.ADD, on_click=self.new_note)
         self.notes_list = ft.ListView(expand=True, spacing=4)
 
+        self.theme_button = ft.IconButton(on_click=self.toggle_theme)
+        self._sync_theme_icon()
+        
         sidebar = ft.Container(
             width=300,
             padding=16,
@@ -49,7 +56,12 @@ class LeafNoteApp:
                 expand=True,
                 spacing=12,
                 controls=[
-                    ft.Text("Leaf Note", size=22, weight=ft.FontWeight.BOLD),
+                    ft.Row(
+                        controls=[
+                            ft.Text("Leaf Note", size=22, weight=ft.FontWeight.BOLD, expand=True),
+                            self.theme_button,
+                        ]
+                    ),                    
                     self.search,
                     self.new_button,
                     self.notes_list,
@@ -174,6 +186,20 @@ class LeafNoteApp:
         self.page.update()
 
     # ---------- handlers ----------
+    def _sync_theme_icon(self):
+        dark = self.page.theme_mode == ft.ThemeMode.DARK
+        self.theme_button.icon = (
+            ft.Icons.LIGHT_MODE_OUTLINED if dark else ft.Icons.DARK_MODE_OUTLINED
+        )
+        self.theme_button.tooltip = "Switch to light mode" if dark else "Switch to dark mode"
+
+    def toggle_theme(self, e=None):
+        dark = self.page.theme_mode != ft.ThemeMode.DARK
+        self.page.theme_mode = ft.ThemeMode.DARK if dark else ft.ThemeMode.LIGHT
+        self.settings["theme"] = "dark" if dark else "light"
+        save_settings(self.settings)
+        self._sync_theme_icon()
+        self.page.update()
 
     def on_search_change(self, e):
         self.query = e.control.value or ""
@@ -250,7 +276,6 @@ class LeafNoteApp:
 
 def main(page: ft.Page):
     page.title = "Leaf Note"
-    page.theme_mode = ft.ThemeMode.SYSTEM
     page.padding = 0
 
     page.window.width = 1000
