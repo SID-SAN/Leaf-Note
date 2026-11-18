@@ -6,7 +6,7 @@ from models import Note
 from storage import load_notes, load_settings, save_notes, save_settings
 
 SAVE_DELAY = 0.5  # seconds of silence before autosave
-
+NARROW_BREAKPOINT = 700  # px; below this we show one pane at a time
 
 class LeafNoteApp:
     def __init__(self, page: ft.Page):
@@ -14,6 +14,9 @@ class LeafNoteApp:
         self.notes: list[Note] = load_notes()
         self.current: Note | None = None
         self.query = ""
+        self.narrow: bool | None = None  # set by apply_layout
+        self.show_editor = False         # only matters in narrow mode
+        page.on_resize = self.on_resize
         self.settings = load_settings()
         page.theme_mode = (
             ft.ThemeMode.DARK if self.settings.get("theme") == "dark" else ft.ThemeMode.LIGHT
@@ -33,6 +36,7 @@ class LeafNoteApp:
             self.select_note(self._ordered()[0])
         else:
             self.show_empty()
+        self.apply_layout()
 
     # ---------- UI ----------
     def _build_ui(self):
@@ -48,7 +52,7 @@ class LeafNoteApp:
         self.theme_button = ft.IconButton(on_click=self.toggle_theme)
         self._sync_theme_icon()
         
-        sidebar = ft.Container(
+        self.sidebar = ft.Container(
             width=300,
             padding=16,
             bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
@@ -88,13 +92,22 @@ class LeafNoteApp:
             tooltip="Delete note",
             on_click=self.confirm_delete,
         )
-        editor = ft.Container(
+        self.back_button = ft.IconButton(
+            icon=ft.Icons.ARROW_BACK,
+            tooltip="Back to notes",
+            visible=False,
+            on_click=self.go_back,
+        )
+        self.divider = ft.VerticalDivider(width=1)
+
+        self.editor = ft.Container(
             expand=True,
             padding=24,
             content=ft.Column(
                 expand=True,
                 controls=[
                     ft.Row(controls=[self.title_field, self.delete_button]),
+                    ft.Row(controls=[self.back_button, self.title_field, self.delete_button]),
                     self.body_field,
                 ],
             ),
@@ -104,7 +117,7 @@ class LeafNoteApp:
             ft.Row(
                 expand=True,
                 spacing=0,
-                controls=[sidebar, ft.VerticalDivider(width=1), editor],
+                controls=[self.sidebar, self.divider, self.editor],
             )
         )
 
@@ -117,7 +130,7 @@ class LeafNoteApp:
             subtitle=ft.Text(preview, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
             selected=is_current,
             dense=True,
-            on_click=lambda e, n=note: self.select_note(n),
+            on_click=lambda e, n=note: self.open_note(n),
         )
 
     # ---------- saving ----------
@@ -212,6 +225,8 @@ class LeafNoteApp:
         self.notes.append(note)
         self.save_now()
         self.select_note(note)
+        self.show_editor = True
+        self.apply_layout()
 
     def confirm_delete(self, e=None):
         if self.current is None:
@@ -250,6 +265,8 @@ class LeafNoteApp:
         else:
             self.refresh_list()
             self.show_empty()
+        self.show_editor = False
+        self.apply_layout()
 
     def on_title_change(self, e):
         if self.current is None:
@@ -268,6 +285,40 @@ class LeafNoteApp:
         self.schedule_save()
         self.refresh_list()
 
+    def _width(self) -> float:
+        return self.page.width or self.page.window.width or 1000
+
+    def apply_layout(self):
+        self.narrow = self._width() < NARROW_BREAKPOINT
+        if self.narrow:
+            self.back_button.visible = True
+            self.divider.visible = False
+            self.sidebar.expand = True
+            self.sidebar.width = None
+            self.sidebar.visible = not self.show_editor
+            self.editor.visible = self.show_editor
+        else:
+            self.back_button.visible = False
+            self.divider.visible = True
+            self.sidebar.expand = False
+            self.sidebar.width = 300
+            self.sidebar.visible = True
+            self.editor.visible = True
+        self.page.update()
+
+    def on_resize(self, e: ft.PageResizeEvent):
+        if (e.width < NARROW_BREAKPOINT) != self.narrow:
+            self.apply_layout()
+
+    def open_note(self, note: Note):
+        self.select_note(note)
+        self.show_editor = True
+        self.apply_layout()
+
+    def go_back(self, e=None):
+        self.show_editor = False
+        self.apply_layout()
+
     async def on_window_event(self, e: ft.WindowEvent):
         if e.type == ft.WindowEventType.CLOSE:
             self.flush()
@@ -280,7 +331,7 @@ def main(page: ft.Page):
 
     page.window.width = 1000
     page.window.height = 700
-    page.window.min_width = 700
+    page.window.min_width = 360
     page.window.min_height = 500
 
     LeafNoteApp(page)
