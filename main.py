@@ -106,7 +106,6 @@ class LeafNoteApp:
             content=ft.Column(
                 expand=True,
                 controls=[
-                    ft.Row(controls=[self.title_field, self.delete_button]),
                     ft.Row(controls=[self.back_button, self.title_field, self.delete_button]),
                     self.body_field,
                 ],
@@ -231,14 +230,15 @@ class LeafNoteApp:
     def confirm_delete(self, e=None):
         if self.current is None:
             return
-        name = self.current.title or "Untitled"
+        note = self.current  # the note this dialog is about
+        name = note.title or "Untitled"
 
         def cancel(_):
             self.page.pop_dialog()
 
         def confirm(_):
             self.page.pop_dialog()
-            self.delete_current()
+            self.delete_note(note)
 
         self.page.show_dialog(
             ft.AlertDialog(
@@ -253,20 +253,21 @@ class LeafNoteApp:
             )
         )
 
-    def delete_current(self):
-        if self.current is None:
-            return
-        self.notes = [n for n in self.notes if n.id != self.current.id]
-        self.current = None
+    def delete_note(self, note: Note):
+        self.notes = [n for n in self.notes if n.id != note.id]
         self.save_now()
-        remaining = self._ordered()
-        if remaining:
-            self.select_note(remaining[0])
+        if self.current is not None and self.current.id == note.id:
+            self.current = None
+            remaining = self._ordered()
+            if remaining:
+                self.select_note(remaining[0])
+            else:
+                self.refresh_list()
+                self.show_empty()
+            self.show_editor = False
+            self.apply_layout()
         else:
             self.refresh_list()
-            self.show_empty()
-        self.show_editor = False
-        self.apply_layout()
 
     def on_title_change(self, e):
         if self.current is None:
