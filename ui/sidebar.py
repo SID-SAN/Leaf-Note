@@ -1,0 +1,59 @@
+from dataclasses import dataclass
+
+import flet as ft
+
+from models import Note
+
+
+@dataclass
+class Sidebar:
+    container: ft.Container
+    search: ft.TextField
+    notes_list: ft.ListView
+    theme_button: ft.IconButton
+
+
+def build_sidebar(on_search, on_new, on_toggle_theme) -> Sidebar:
+    search = ft.TextField(
+        hint_text="Search notes",
+        prefix_icon=ft.Icons.SEARCH,
+        dense=True,
+        on_change=on_search,
+    )
+    new_button = ft.Button("New note", icon=ft.Icons.ADD, on_click=on_new)
+    notes_list = ft.ListView(expand=True, spacing=4)
+    theme_button = ft.IconButton(on_click=on_toggle_theme)
+
+    container = ft.Container(
+        width=300,
+        padding=16,
+        bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+        content=ft.Column(
+            expand=True,
+            spacing=12,
+            controls=[
+                ft.Row(
+                    controls=[
+                        ft.Text("Leaf Note", size=22, weight=ft.FontWeight.BOLD, expand=True),
+                        theme_button,
+                    ]
+                ),
+                search,
+                new_button,
+                notes_list,
+            ],
+        ),
+    )
+    return Sidebar(container, search, notes_list, theme_button)
+
+
+def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
+    text = note.content.strip()
+    preview = text.splitlines()[0] if text else "Empty note"
+    return ft.ListTile(
+        title=ft.Text(note.title or "Untitled", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+        subtitle=ft.Text(preview, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+        selected=selected,
+        dense=True,
+        on_click=lambda e, n=note: on_click(n),
+    )

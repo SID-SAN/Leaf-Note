@@ -1,0 +1,282 @@
+import threading
+
+import flet as ft
+
+from models import Note
+from storage import load_notes, load_settings, save_notes, save_settings
+from ui.editor import build_editor
+from ui.sidebar import build_note_tile, build_sidebar
+
+SAVE_DELAY = 0.5          # seconds of silence before autosave
+NARROW_BREAKPOINT = 700   # px; below this we show one pane at a time
+
+
+class LeafNoteApp:
+    def __init__(self, page: ft.Page):
+        self.page = page
+        self.notes: list[Note] = load_notes()
+        self.current: Note | None = None
+        self.query = ""
+        self.settings = load_settings()
+        self.narrow: bool | None = None  # set by apply_layout
+        self.show_editor = False         # only matters in narrow mode
+
+        self._save_timer: threading.Timer | None = None
+        self._save_lock = threading.Lock()
+        self._dirty = False
+
+        page.theme_mode = (
+            ft.ThemeMode.DARK if self.settings.get("theme") == "dark" else ft.ThemeMode.LIGHT
+        )
+
+        # Intercept window close so pending changes are flushed first.
+        page.window.prevent_close = True
+        page.window.on_event = self.on_window_event
+        page.on_resize = self.on_resize
+
+        self._build_ui()
+        self.refresh_list()
+        if self.notes:
+            self.select_note(self._ordered()[0])
+        else:
+            self.show_empty()
+        self.apply_layout()
+
+    # ---------- UI ----------
+    def _build_ui(self):
+        sidebar = build_sidebar(
+            on_search=self.on_search_change,
+            on_new=self.new_note,
+            on_toggle_theme=self.toggle_theme,
+        )
+        editor = build_editor(
+            on_title_change=self.on_title_change,
+            on_body_change=self.on_body_change,
+            on_back=self.go_back,
+            on_delete=self.confirm_delete,
+        )
+
+        self.sidebar = sidebar.container
+        self.search = sidebar.search
+        self.notes_list = sidebar.notes_list
+        self.theme_button = sidebar.theme_button
+
+        self.editor = editor.container
+        self.title_field = editor.title_field
+        self.body_field = editor.body_field
+        self.back_button = editor.back_button
+        self.delete_button = editor.delete_button
+
+        self.divider = ft.VerticalDivider(width=1)
+        self._sync_theme_icon()
+
+        self.page.add(
+            ft.Row(
+                expand=True,
+                spacing=0,
+                controls=[self.sidebar, self.divider, self.editor],
+            )
+        )
+
+    # ---------- saving ----------
+    def schedule_save(self):
+        """Mark data dirty and (re)start the debounce timer."""
+        self._dirty = True
+        if self._save_timer is not None:
+            self._save_timer.cancel()
+        self._save_timer = threading.Timer(SAVE_DELAY, self.flush)
+        self._save_timer.daemon = True
+        self._save_timer.start()
+
+    def flush(self):
+        """Write to disk now if there are unsaved changes."""
+        timer = self._save_timer
+        if timer is not None:
+            timer.cancel()
+        with self._save_lock:
+            if not self._dirty:
+                return
+            self._dirty = False
+            save_notes(list(self.notes))
+
+    def save_now(self):
+        self._dirty = True
+        self.flush()
+
+    # ---------- state ----------
+    def _ordered(self) -> list[Note]:
+        return sorted(self.notes, key=lambda n: n.updated_at, reverse=True)
+
+    def _visible(self) -> list[Note]:
+        q = self.query.strip().lower()
+        notes = self._ordered()
+        if not q:
+            return notes
+        return [n for n in notes if q in n.title.lower() or q in n.content.lower()]
+
+    def refresh_list(self):
+        visible = self._visible()
+        if visible:
+            self.notes_list.controls = [
+                build_note_tile(
+                    n,
+                    selected=self.current is not None and n.id == self.current.id,
+                    on_click=self.open_note,
+                )
+                for n in visible
+            ]
+        else:
+            msg = "No matching notes" if self.query.strip() else "No notes yet"
+            self.notes_list.controls = [ft.Text(msg, italic=True)]
+        self.notes_list.update()
+
+    def show_empty(self):
+        self.current = None
+        self.title_field.value = ""
+        self.body_field.value = ""
+        self.title_field.disabled = True
+        self.body_field.disabled = True
+        self.delete_button.disabled = True
+        self.page.update()
+
+    def select_note(self, note: Note):
+        self.flush()  # don't leave edits to the previous note unsaved
+        self.current = note
+        self.title_field.value = note.title
+        self.body_field.value = note.content
+        self.title_field.disabled = False
+        self.body_field.disabled = False
+        self.delete_button.disabled = False
+        self.refresh_list()
+        self.page.update()
+
+    # ---------- layout ----------
+    def _width(self) -> float:
+        return self.page.width or self.page.window.width or 1000
+
+    def apply_layout(self):
+        self.narrow = self._width() < NARROW_BREAKPOINT
+        if self.narrow:
+            self.back_button.visible = True
+            self.divider.visible = False
+            self.sidebar.expand = True
+            self.sidebar.width = None
+            self.sidebar.visible = not self.show_editor
+            self.editor.visible = self.show_editor
+        else:
+            self.back_button.visible = False
+            self.divider.visible = True
+            self.sidebar.expand = False
+            self.sidebar.width = 300
+            self.sidebar.visible = True
+            self.editor.visible = True
+        self.page.update()
+
+    def on_resize(self, e: ft.PageResizeEvent):
+        if (e.width < NARROW_BREAKPOINT) != self.narrow:
+            self.apply_layout()
+
+    # ---------- handlers ----------
+    def open_note(self, note: Note):
+        self.select_note(note)
+        self.show_editor = True
+        self.apply_layout()
+
+    def go_back(self, e=None):
+        self.show_editor = False
+        self.apply_layout()
+
+    def on_search_change(self, e):
+        self.query = e.control.value or ""
+        self.refresh_list()
+
+    def new_note(self, e=None):
+        self.search.value = ""
+        self.query = ""
+        note = Note()
+        self.notes.append(note)
+        self.save_now()
+        self.select_note(note)
+        self.show_editor = True
+        self.apply_layout()
+
+    def confirm_delete(self, e=None):
+        if self.current is None:
+            return
+        note = self.current  # the note this dialog is about
+        name = note.title or "Untitled"
+
+        def cancel(_):
+            self.page.pop_dialog()
+
+        def confirm(_):
+            self.page.pop_dialog()
+            self.delete_note(note)
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Delete note?"),
+                content=ft.Text(f'"{name}" will be permanently deleted.'),
+                actions=[
+                    ft.TextButton(content="Cancel", on_click=cancel),
+                    ft.TextButton(content="Delete", on_click=confirm),
+                ],
+                actions_alignment=ft.MainAxisAlignment.END,
+            )
+        )
+
+    def delete_note(self, note: Note):
+        self.notes = [n for n in self.notes if n.id != note.id]
+        self.save_now()
+        if self.current is not None and self.current.id == note.id:
+            self.current = None
+            remaining = self._ordered()
+            if remaining:
+                self.select_note(remaining[0])
+            else:
+                self.refresh_list()
+                self.show_empty()
+            self.show_editor = False
+            self.apply_layout()
+        else:
+            self.refresh_list()
+
+    def on_title_change(self, e):
+        if self.current is None:
+            return
+        self.current.title = e.control.value
+        self._touch()
+
+    def on_body_change(self, e):
+        if self.current is None:
+            return
+        self.current.content = e.control.value
+        self._touch()
+
+    def _touch(self):
+        self.current.touch()
+        self.schedule_save()
+        self.refresh_list()
+
+    # ---------- theme ----------
+    def _sync_theme_icon(self):
+        dark = self.page.theme_mode == ft.ThemeMode.DARK
+        self.theme_button.icon = (
+            ft.Icons.LIGHT_MODE_OUTLINED if dark else ft.Icons.DARK_MODE_OUTLINED
+        )
+        self.theme_button.tooltip = "Switch to light mode" if dark else "Switch to dark mode"
+
+    def toggle_theme(self, e=None):
+        dark = self.page.theme_mode != ft.ThemeMode.DARK
+        self.page.theme_mode = ft.ThemeMode.DARK if dark else ft.ThemeMode.LIGHT
+        self.settings["theme"] = "dark" if dark else "light"
+        save_settings(self.settings)
+        self._sync_theme_icon()
+        self.page.update()
+
+    # ---------- window ----------
+    async def on_window_event(self, e: ft.WindowEvent):
+        if e.type == ft.WindowEventType.CLOSE:
+            self.flush()
+            await self.page.window.destroy()

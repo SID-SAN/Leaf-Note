@@ -1,0 +1,53 @@
+from dataclasses import dataclass
+
+import flet as ft
+
+
+@dataclass
+class Editor:
+    container: ft.Container
+    title_field: ft.TextField
+    body_field: ft.TextField
+    back_button: ft.IconButton
+    delete_button: ft.IconButton
+
+
+def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
+    title_field = ft.TextField(
+        hint_text="Title",
+        text_size=24,
+        border=ft.NoInputBorder(),
+        expand=True,
+        on_change=on_title_change,
+    )
+    body_field = ft.TextField(
+        hint_text="Start writing...",
+        multiline=True,
+        expand=True,
+        border=ft.NoInputBorder(),
+        on_change=on_body_change,
+    )
+    back_button = ft.IconButton(
+        icon=ft.Icons.ARROW_BACK,
+        tooltip="Back to notes",
+        visible=False,
+        on_click=on_back,
+    )
+    delete_button = ft.IconButton(
+        icon=ft.Icons.DELETE_OUTLINE,
+        tooltip="Delete note",
+        on_click=on_delete,
+    )
+
+    container = ft.Container(
+        expand=True,
+        padding=24,
+        content=ft.Column(
+            expand=True,
+            controls=[
+                ft.Row(controls=[back_button, title_field, delete_button]),
+                body_field,
+            ],
+        ),
+    )
+    return Editor(container, title_field, body_field, back_button, delete_button)
