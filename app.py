@@ -6,10 +6,15 @@ from models import Note
 from storage import load_notes, load_settings, save_notes, save_settings
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
+from settings import Settings
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
 NARROW_BREAKPOINT = 700   # px; below this we show one pane at a time
-
+FLET_THEME_MODES = {
+    "light": ft.ThemeMode.LIGHT,
+    "dark": ft.ThemeMode.DARK,
+    "system": ft.ThemeMode.SYSTEM,
+}
 
 class LeafNoteApp:
     def __init__(self, page: ft.Page):
@@ -17,7 +22,7 @@ class LeafNoteApp:
         self.notes: list[Note] = load_notes()
         self.current: Note | None = None
         self.query = ""
-        self.settings = load_settings()
+        self.settings = Settings.from_dict(load_settings())        
         self.narrow: bool | None = None  # set by apply_layout
         self.show_editor = False         # only matters in narrow mode
 
@@ -25,9 +30,7 @@ class LeafNoteApp:
         self._save_lock = threading.Lock()
         self._dirty = False
 
-        page.theme_mode = (
-            ft.ThemeMode.DARK if self.settings.get("theme") == "dark" else ft.ThemeMode.LIGHT
-        )
+        page.theme_mode = FLET_THEME_MODES[self.settings.theme_mode]
 
         # Intercept window close so pending changes are flushed first.
         page.window.prevent_close = True
@@ -269,9 +272,9 @@ class LeafNoteApp:
 
     def toggle_theme(self, e=None):
         dark = self.page.theme_mode != ft.ThemeMode.DARK
-        self.page.theme_mode = ft.ThemeMode.DARK if dark else ft.ThemeMode.LIGHT
-        self.settings["theme"] = "dark" if dark else "light"
-        save_settings(self.settings)
+        self.settings.theme_mode = "dark" if dark else "light"
+        self.page.theme_mode = FLET_THEME_MODES[self.settings.theme_mode]
+        save_settings(self.settings.to_dict())
         self._sync_theme_icon()
         self.page.update()
 
