@@ -6,6 +6,7 @@ from models import Note
 from storage import load_notes, load_settings, save_notes, save_settings
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
+from ui.settings_view import build_settings_view
 from settings import Settings
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
@@ -25,6 +26,7 @@ class LeafNoteApp:
         self.settings = Settings.from_dict(load_settings())        
         self.narrow: bool | None = None  # set by apply_layout
         self.show_editor = False         # only matters in narrow mode
+        self.settings_open = False       # settings view replaces the editor pane
 
         self._save_timer: threading.Timer | None = None
         self._save_lock = threading.Lock()
@@ -51,6 +53,7 @@ class LeafNoteApp:
             on_search=self.on_search_change,
             on_new=self.new_note,
             on_toggle_theme=self.toggle_theme,
+            on_open_settings=self.open_settings,
         )
         editor = build_editor(
             on_title_change=self.on_title_change,
@@ -58,6 +61,8 @@ class LeafNoteApp:
             on_back=self.go_back,
             on_delete=self.confirm_delete,
         )
+        settings_view = build_settings_view(on_close=self.close_settings)
+        self.settings_view = settings_view.container
 
         self.sidebar = sidebar.container
         self.search = sidebar.search
@@ -77,8 +82,7 @@ class LeafNoteApp:
             ft.Row(
                 expand=True,
                 spacing=0,
-                controls=[self.sidebar, self.divider, self.editor],
-            )
+                controls=[self.sidebar, self.divider, self.editor, self.settings_view],            )
         )
 
     # ---------- saving ----------
@@ -164,15 +168,16 @@ class LeafNoteApp:
             self.divider.visible = False
             self.sidebar.expand = True
             self.sidebar.width = None
-            self.sidebar.visible = not self.show_editor
-            self.editor.visible = self.show_editor
+            self.sidebar.visible = not self.show_editor and not self.settings_open
+            self.editor.visible = self.show_editor and not self.settings_open
         else:
             self.back_button.visible = False
             self.divider.visible = True
             self.sidebar.expand = False
             self.sidebar.width = 300
             self.sidebar.visible = True
-            self.editor.visible = True
+            self.editor.visible = not self.settings_open
+        self.settings_view.visible = self.settings_open
         self.page.update()
 
     def on_resize(self, e: ft.PageResizeEvent):
@@ -180,9 +185,18 @@ class LeafNoteApp:
             self.apply_layout()
 
     # ---------- handlers ----------
+    def open_settings(self, e=None):
+        self.settings_open = True
+        self.apply_layout()
+
+    def close_settings(self, e=None):
+        self.settings_open = False
+        self.apply_layout()
+
     def open_note(self, note: Note):
         self.select_note(note)
         self.show_editor = True
+        self.settings_open = False
         self.apply_layout()
 
     def go_back(self, e=None):
@@ -201,6 +215,7 @@ class LeafNoteApp:
         self.save_now()
         self.select_note(note)
         self.show_editor = True
+        self.settings_open = False
         self.apply_layout()
 
     def confirm_delete(self, e=None):

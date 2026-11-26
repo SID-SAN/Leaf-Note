@@ -13,7 +13,7 @@ class Sidebar:
     theme_button: ft.IconButton
 
 
-def build_sidebar(on_search, on_new, on_toggle_theme) -> Sidebar:
+def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings) -> Sidebar:
     search = ft.TextField(
         hint_text="Search notes",
         prefix_icon=ft.Icons.SEARCH,
@@ -23,6 +23,11 @@ def build_sidebar(on_search, on_new, on_toggle_theme) -> Sidebar:
     new_button = ft.Button("New note", icon=ft.Icons.ADD, on_click=on_new)
     notes_list = ft.ListView(expand=True, spacing=4)
     theme_button = ft.IconButton(on_click=on_toggle_theme)
+    settings_button = ft.IconButton(
+        icon=ft.Icons.SETTINGS_OUTLINED,
+        tooltip="Settings",
+        on_click=on_open_settings,
+    )
 
     container = ft.Container(
         width=300,
@@ -36,6 +41,7 @@ def build_sidebar(on_search, on_new, on_toggle_theme) -> Sidebar:
                     controls=[
                         ft.Text("Leaf Note", size=22, weight=ft.FontWeight.BOLD, expand=True),
                         theme_button,
+                        settings_button,
                     ]
                 ),
                 search,
@@ -45,7 +51,6 @@ def build_sidebar(on_search, on_new, on_toggle_theme) -> Sidebar:
         ),
     )
     return Sidebar(container, search, notes_list, theme_button)
-
 
 def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
     text = note.content.strip()
