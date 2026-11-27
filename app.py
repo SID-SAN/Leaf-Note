@@ -7,7 +7,7 @@ from storage import load_notes, load_settings, save_notes, save_settings
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
 from ui.settings_view import build_settings_view
-from settings import Settings
+from settings import THEME_MODES, Settings
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
 NARROW_BREAKPOINT = 700   # px; below this we show one pane at a time
@@ -61,8 +61,13 @@ class LeafNoteApp:
             on_back=self.go_back,
             on_delete=self.confirm_delete,
         )
-        settings_view = build_settings_view(on_close=self.close_settings)
+        settings_view = build_settings_view(
+            theme_mode=self.settings.theme_mode,
+            on_close=self.close_settings,
+            on_theme_mode=self.on_theme_mode_change,
+        )
         self.settings_view = settings_view.container
+        self.theme_group = settings_view.theme_group
 
         self.sidebar = sidebar.container
         self.search = sidebar.search
@@ -278,20 +283,34 @@ class LeafNoteApp:
         self.refresh_list()
 
     # ---------- theme ----------
+    def _is_dark(self) -> bool:
+        """True if the app is currently showing dark colours."""
+        if self.page.theme_mode == ft.ThemeMode.SYSTEM:
+            return getattr(self.page, "platform_brightness", None) == ft.Brightness.DARK
+        return self.page.theme_mode == ft.ThemeMode.DARK
+
     def _sync_theme_icon(self):
-        dark = self.page.theme_mode == ft.ThemeMode.DARK
+        dark = self._is_dark()
         self.theme_button.icon = (
             ft.Icons.LIGHT_MODE_OUTLINED if dark else ft.Icons.DARK_MODE_OUTLINED
         )
         self.theme_button.tooltip = "Switch to light mode" if dark else "Switch to dark mode"
 
-    def toggle_theme(self, e=None):
-        dark = self.page.theme_mode != ft.ThemeMode.DARK
-        self.settings.theme_mode = "dark" if dark else "light"
-        self.page.theme_mode = FLET_THEME_MODES[self.settings.theme_mode]
+    def set_theme_mode(self, mode: str):
+        if mode not in THEME_MODES:
+            return
+        self.settings.theme_mode = mode
+        self.page.theme_mode = FLET_THEME_MODES[mode]
         save_settings(self.settings.to_dict())
+        self.theme_group.value = mode
         self._sync_theme_icon()
         self.page.update()
+
+    def on_theme_mode_change(self, e):
+        self.set_theme_mode(e.control.value)
+
+    def toggle_theme(self, e=None):
+        self.set_theme_mode("light" if self._is_dark() else "dark")
 
     # ---------- window ----------
     async def on_window_event(self, e: ft.WindowEvent):
