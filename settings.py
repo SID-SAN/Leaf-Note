@@ -2,8 +2,15 @@ from dataclasses import asdict, dataclass
 
 SCHEMA_VERSION = 1
 THEME_MODES = ("light", "dark", "system")
-COLOR_THEMES = ("leaf",)  # more presets arrive with the colour themes commit
-
+# key: (display name, seed colour)
+COLOR_THEMES = {
+    "leaf": ("Leaf", "#329336"),
+    "ocean": ("Ocean", "#027CBD"),
+    "sunset": ("Sunset", "#E75405"),
+    "lavender": ("Lavender", "#7E57C2"),
+    "rose": ("Rose", "#DB1860"),
+    "mono": ("Mono", "#616161"),
+}
 
 @dataclass
 class Settings:

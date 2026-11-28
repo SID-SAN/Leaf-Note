@@ -7,7 +7,7 @@ from storage import load_notes, load_settings, save_notes, save_settings
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
 from ui.settings_view import build_settings_view
-from settings import THEME_MODES, Settings
+from settings import COLOR_THEMES, THEME_MODES, Settings
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
 NARROW_BREAKPOINT = 700   # px; below this we show one pane at a time
@@ -33,6 +33,7 @@ class LeafNoteApp:
         self._dirty = False
 
         page.theme_mode = FLET_THEME_MODES[self.settings.theme_mode]
+        self.apply_theme()
 
         # Intercept window close so pending changes are flushed first.
         page.window.prevent_close = True
@@ -63,9 +64,12 @@ class LeafNoteApp:
         )
         settings_view = build_settings_view(
             theme_mode=self.settings.theme_mode,
+            color_theme=self.settings.color_theme,
             on_close=self.close_settings,
             on_theme_mode=self.on_theme_mode_change,
+            on_color_theme=self.set_color_theme,
         )
+        self.settings_ui = settings_view
         self.settings_view = settings_view.container
         self.theme_group = settings_view.theme_group
 
@@ -311,6 +315,21 @@ class LeafNoteApp:
 
     def toggle_theme(self, e=None):
         self.set_theme_mode("light" if self._is_dark() else "dark")
+
+    def apply_theme(self):
+        seed = COLOR_THEMES[self.settings.color_theme][1]
+        # Flet 1.1 made surfaces neutral by default; TONAL tints them with the seed.
+        self.page.theme = ft.Theme(color_scheme_seed=seed, surfaces=ft.ThemeSurfaces.TONAL)
+        self.page.dark_theme = ft.Theme(color_scheme_seed=seed, surfaces=ft.ThemeSurfaces.TONAL)
+
+    def set_color_theme(self, key: str):
+        if key not in COLOR_THEMES:
+            return
+        self.settings.color_theme = key
+        self.apply_theme()
+        self.settings_ui.select_color(key)
+        save_settings(self.settings.to_dict())
+        self.page.update()
 
     # ---------- window ----------
     async def on_window_event(self, e: ft.WindowEvent):
