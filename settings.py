@@ -2,21 +2,46 @@ from dataclasses import asdict, dataclass
 
 SCHEMA_VERSION = 1
 THEME_MODES = ("light", "dark", "system")
+
 # key: (display name, seed colour)
 COLOR_THEMES = {
-    "leaf": ("Leaf", "#329336"),
-    "ocean": ("Ocean", "#027CBD"),
-    "sunset": ("Sunset", "#E75405"),
+    "leaf": ("Leaf", "#2E7D32"),
+    "ocean": ("Ocean", "#0277BD"),
+    "sunset": ("Sunset", "#E65100"),
     "lavender": ("Lavender", "#7E57C2"),
-    "rose": ("Rose", "#DB1860"),
+    "rose": ("Rose", "#D81B60"),
     "mono": ("Mono", "#616161"),
 }
+
+FONT_FAMILIES = ("default",)  # more arrive with the bundled fonts commit
+
+# (min, max) for each numeric typography setting
+EDITOR_FONT_SIZE = (12, 28)
+TITLE_FONT_SIZE = (16, 40)
+LINE_HEIGHT = (1.0, 2.0)
+READING_WIDTH = (0, 1200)  # 0 means fill the window
+
+
+def _number(value, bounds, default, kind):
+    """Convert to int/float, falling back to the default and clamping to bounds."""
+    try:
+        number = kind(value)
+    except (TypeError, ValueError):
+        return default
+    low, high = bounds
+    return max(low, min(high, number))
+
 
 @dataclass
 class Settings:
     version: int = SCHEMA_VERSION
     theme_mode: str = "light"   # "light" | "dark" | "system"
     color_theme: str = "leaf"
+    font_family: str = "default"
+    editor_font_size: int = 16
+    title_font_size: int = 24
+    line_height: float = 1.4
+    reading_width: int = 0
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "Settings":
@@ -33,8 +58,29 @@ class Settings:
         if color not in COLOR_THEMES:
             color = defaults.color_theme
 
+        font = data.get("font_family")
+        if font not in FONT_FAMILIES:
+            font = defaults.font_family
+
         # Future format changes: branch on data.get("version") here.
-        return cls(version=SCHEMA_VERSION, theme_mode=mode, color_theme=color)
+        return cls(
+            version=SCHEMA_VERSION,
+            theme_mode=mode,
+            color_theme=color,
+            font_family=font,
+            editor_font_size=_number(
+                data.get("editor_font_size"), EDITOR_FONT_SIZE, defaults.editor_font_size, int
+            ),
+            title_font_size=_number(
+                data.get("title_font_size"), TITLE_FONT_SIZE, defaults.title_font_size, int
+            ),
+            line_height=_number(
+                data.get("line_height"), LINE_HEIGHT, defaults.line_height, float
+            ),
+            reading_width=_number(
+                data.get("reading_width"), READING_WIDTH, defaults.reading_width, int
+            ),
+        )
 
     def to_dict(self) -> dict:
         return asdict(self)
