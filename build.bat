@@ -1,9 +1,6 @@
 @echo off
-rem Builds dist\LeafNote.exe (single-file, windowed).
-call .venv\Scripts\activate
-flet pack main.py ^
-  --name LeafNote ^
-  --product-name "Leaf Note" ^
-  --product-version 0.1.0 ^
-  --file-version 0.1.0.0 ^
-  -y
+rem Builds dist\LeafNote.exe (single-file, windowed) and copies it to releases\.
+if exist .venv\Scripts\activate.bat call .venv\Scripts\activate.bat
+flet pack main.py --name LeafNote -y
+if not exist releases mkdir releases
+copy /y dist\LeafNote.exe releases\LeafNote.exe

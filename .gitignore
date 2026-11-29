@@ -8,3 +8,4 @@ dist/
 .vscode/
 .env
 docs/
+releases/
