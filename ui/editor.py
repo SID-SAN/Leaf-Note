@@ -15,7 +15,6 @@ class Editor:
 def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
     title_field = ft.TextField(
         hint_text="Title",
-        text_size=24,
         border=ft.NoInputBorder(),
         expand=True,
         on_change=on_title_change,

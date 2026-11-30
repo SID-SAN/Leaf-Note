@@ -63,11 +63,13 @@ class LeafNoteApp:
             on_delete=self.confirm_delete,
         )
         settings_view = build_settings_view(
-            theme_mode=self.settings.theme_mode,
-            color_theme=self.settings.color_theme,
+            settings=self.settings,
             on_close=self.close_settings,
             on_theme_mode=self.on_theme_mode_change,
             on_color_theme=self.set_color_theme,
+            on_typography_change=self.on_typography_change,
+            on_typography_commit=self.on_typography_commit,
+            on_reset_typography=self.reset_typography,
         )
         self.settings_ui = settings_view
         self.settings_view = settings_view.container
@@ -83,6 +85,7 @@ class LeafNoteApp:
         self.body_field = editor.body_field
         self.back_button = editor.back_button
         self.delete_button = editor.delete_button
+        self.apply_typography()
 
         self.divider = ft.VerticalDivider(width=1)
         self._sync_theme_icon()
@@ -329,6 +332,35 @@ class LeafNoteApp:
         self.apply_theme()
         self.settings_ui.select_color(key)
         save_settings(self.settings.to_dict())
+        self.page.update()
+
+    # ---------- typography ----------
+    def apply_typography(self):
+        s = self.settings
+        self.title_field.text_style = ft.TextStyle(size=s.title_font_size)
+        self.body_field.text_style = ft.TextStyle(size=s.editor_font_size, height=s.line_height)
+
+    def on_typography_change(self, e):
+        """Live preview while a slider is being dragged."""
+        view = self.settings_ui
+        s = self.settings
+        s.editor_font_size = int(view.editor_size_slider.value)
+        s.title_font_size = int(view.title_size_slider.value)
+        s.line_height = round(float(view.line_height_slider.value), 1)
+        self.apply_typography()
+        view.show_preview(s.title_font_size, s.editor_font_size, s.line_height)
+        self.page.update()
+
+    def on_typography_commit(self, e):
+        """Save once, when the slider is released."""
+        save_settings(self.settings.to_dict())
+
+    def reset_typography(self, e=None):
+        self.settings.reset_typography()
+        s = self.settings
+        self.apply_typography()
+        self.settings_ui.set_typography(s.title_font_size, s.editor_font_size, s.line_height)
+        save_settings(s.to_dict())
         self.page.update()
 
     # ---------- window ----------

@@ -84,3 +84,11 @@ class Settings:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+    def reset_typography(self) -> None:
+        defaults = Settings()
+        self.font_family = defaults.font_family
+        self.editor_font_size = defaults.editor_font_size
+        self.title_font_size = defaults.title_font_size
+        self.line_height = defaults.line_height
+        self.reading_width = defaults.reading_width
