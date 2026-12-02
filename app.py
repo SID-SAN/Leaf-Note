@@ -7,7 +7,7 @@ from storage import load_notes, load_settings, save_notes, save_settings
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
 from ui.settings_view import build_settings_view
-from settings import COLOR_THEMES, THEME_MODES, Settings
+from settings import COLOR_THEMES, FONT_FAMILIES, THEME_MODES, Settings, font_args
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
 NARROW_BREAKPOINT = 700   # px; below this we show one pane at a time
@@ -67,6 +67,7 @@ class LeafNoteApp:
             on_close=self.close_settings,
             on_theme_mode=self.on_theme_mode_change,
             on_color_theme=self.set_color_theme,
+            on_font_family=self.on_font_family_change,
             on_typography_change=self.on_typography_change,
             on_typography_commit=self.on_typography_commit,
             on_reset_typography=self.reset_typography,
@@ -337,8 +338,11 @@ class LeafNoteApp:
     # ---------- typography ----------
     def apply_typography(self):
         s = self.settings
-        self.title_field.text_style = ft.TextStyle(size=s.title_font_size)
-        self.body_field.text_style = ft.TextStyle(size=s.editor_font_size, height=s.line_height)
+        args = font_args(s.font_family)
+        self.title_field.text_style = ft.TextStyle(size=s.title_font_size, **args)
+        self.body_field.text_style = ft.TextStyle(
+            size=s.editor_font_size, height=s.line_height, **args
+        )
 
     def on_typography_change(self, e):
         """Live preview while a slider is being dragged."""
@@ -348,18 +352,28 @@ class LeafNoteApp:
         s.title_font_size = int(view.title_size_slider.value)
         s.line_height = round(float(view.line_height_slider.value), 1)
         self.apply_typography()
-        view.show_preview(s.title_font_size, s.editor_font_size, s.line_height)
+        view.show_preview(s)
         self.page.update()
 
     def on_typography_commit(self, e):
         """Save once, when the slider is released."""
         save_settings(self.settings.to_dict())
 
+    def on_font_family_change(self, e):
+        key = e.control.value
+        if key not in FONT_FAMILIES:
+            return
+        self.settings.font_family = key
+        self.apply_typography()
+        self.settings_ui.show_preview(self.settings)
+        save_settings(self.settings.to_dict())
+        self.page.update()
+
     def reset_typography(self, e=None):
         self.settings.reset_typography()
         s = self.settings
         self.apply_typography()
-        self.settings_ui.set_typography(s.title_font_size, s.editor_font_size, s.line_height)
+        self.settings_ui.set_typography(self.settings)
         save_settings(s.to_dict())
         self.page.update()
 

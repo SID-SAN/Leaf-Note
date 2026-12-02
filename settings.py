@@ -1,6 +1,7 @@
 from dataclasses import asdict, dataclass
 
 SCHEMA_VERSION = 1
+
 THEME_MODES = ("light", "dark", "system")
 
 # key: (display name, seed colour)
@@ -13,7 +14,21 @@ COLOR_THEMES = {
     "mono": ("Mono", "#616161"),
 }
 
-FONT_FAMILIES = ("default",)  # more arrive with the bundled fonts commit
+# key: (display name, first-choice font, fallback fonts); None means the system default
+FONT_FAMILIES = {
+    "default": ("System default", None, []),
+    "sans": ("Sans-serif", "Arial", ["Roboto", "Noto Sans", "sans-serif"]),
+    "serif": ("Serif", "Georgia", ["Times New Roman", "Noto Serif", "serif"]),
+    "mono": ("Monospace", "Consolas", ["Courier New", "Roboto Mono", "monospace"]),
+}
+
+
+def font_args(key: str) -> dict:
+    """Keyword arguments for ft.TextStyle that select this font choice."""
+    _label, family, fallback = FONT_FAMILIES[key]
+    if family is None:
+        return {}
+    return {"font_family": family, "font_family_fallback": list(fallback)}
 
 # (min, max) for each numeric typography setting
 EDITOR_FONT_SIZE = (12, 28)

@@ -2,7 +2,14 @@ from dataclasses import dataclass
 
 import flet as ft
 
-from settings import COLOR_THEMES, EDITOR_FONT_SIZE, LINE_HEIGHT, TITLE_FONT_SIZE
+from settings import (
+    COLOR_THEMES,
+    EDITOR_FONT_SIZE,
+    FONT_FAMILIES,
+    LINE_HEIGHT,
+    TITLE_FONT_SIZE,
+    font_args,
+)
 
 
 @dataclass
@@ -10,6 +17,7 @@ class SettingsView:
     container: ft.Container
     theme_group: ft.RadioGroup
     swatches: dict[str, ft.Container]
+    font_group: ft.RadioGroup
     editor_size_slider: ft.Slider
     title_size_slider: ft.Slider
     line_height_slider: ft.Slider
@@ -25,17 +33,21 @@ class SettingsView:
                 ft.Icon(ft.Icons.CHECK, color=ft.Colors.WHITE, size=20) if selected else None
             )
 
-    def show_preview(self, title_size: int, editor_size: int, line_height: float) -> None:
-        self.preview_title.size = title_size
-        self.preview_body.size = editor_size
-        self.preview_body.style = ft.TextStyle(height=line_height)
+    def show_preview(self, s) -> None:
+        """Style the preview box from a Settings object."""
+        args = font_args(s.font_family)
+        self.preview_title.size = s.title_font_size
+        self.preview_title.style = ft.TextStyle(**args)
+        self.preview_body.size = s.editor_font_size
+        self.preview_body.style = ft.TextStyle(height=s.line_height, **args)
 
-    def set_typography(self, title_size: int, editor_size: int, line_height: float) -> None:
-        """Move the sliders and the preview to these values (used by Reset)."""
-        self.title_size_slider.value = title_size
-        self.editor_size_slider.value = editor_size
-        self.line_height_slider.value = line_height
-        self.show_preview(title_size, editor_size, line_height)
+    def set_typography(self, s) -> None:
+        """Move every typography control to these settings (used by Reset)."""
+        self.title_size_slider.value = s.title_font_size
+        self.editor_size_slider.value = s.editor_font_size
+        self.line_height_slider.value = s.line_height
+        self.font_group.value = s.font_family
+        self.show_preview(s)
 
 
 def _section(title: str, *controls: ft.Control) -> ft.Column:
@@ -64,6 +76,7 @@ def build_settings_view(
     on_close,
     on_theme_mode,
     on_color_theme,
+    on_font_family,
     on_typography_change,
     on_typography_commit,
     on_reset_typography,
@@ -98,6 +111,17 @@ def build_settings_view(
             on_click=lambda e, k=key: on_color_theme(k),
         )
 
+    font_group = ft.RadioGroup(
+        value=settings.font_family,
+        on_change=on_font_family,
+        content=ft.Column(
+            controls=[
+                ft.Radio(value=key, label=label)
+                for key, (label, _family, _fallback) in FONT_FAMILIES.items()
+            ]
+        ),
+    )
+
     editor_size_slider = _slider(
         EDITOR_FONT_SIZE, settings.editor_font_size, 16, 0,
         on_typography_change, on_typography_commit,
@@ -111,12 +135,8 @@ def build_settings_view(
         on_typography_change, on_typography_commit,
     )
 
-    preview_title = ft.Text("Grocery list", size=settings.title_font_size)
-    preview_body = ft.Text(
-        "Milk, eggs, bread.\nThe quick brown fox jumps over the lazy dog.",
-        size=settings.editor_font_size,
-        style=ft.TextStyle(height=settings.line_height),
-    )
+    preview_title = ft.Text("Grocery list")
+    preview_body = ft.Text("Milk, eggs, bread.\nThe quick brown fox jumps over the lazy dog.")
     preview = ft.Container(
         padding=16,
         border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
@@ -128,6 +148,7 @@ def build_settings_view(
         container=None,  # type: ignore[arg-type]
         theme_group=theme_group,
         swatches=swatches,
+        font_group=font_group,
         editor_size_slider=editor_size_slider,
         title_size_slider=title_size_slider,
         line_height_slider=line_height_slider,
@@ -135,6 +156,7 @@ def build_settings_view(
         preview_body=preview_body,
     )
     view.select_color(settings.color_theme)
+    view.show_preview(settings)
 
     view.container = ft.Container(
         expand=True,
@@ -160,6 +182,8 @@ def build_settings_view(
                 ),
                 _section(
                     "Typography",
+                    ft.Text("Font"),
+                    font_group,
                     ft.Text("Editor font size"),
                     editor_size_slider,
                     ft.Text("Title font size"),
