@@ -10,6 +10,7 @@ class Editor:
     body_field: ft.TextField
     back_button: ft.IconButton
     delete_button: ft.IconButton
+    reading_box: ft.Container
 
 
 def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
@@ -38,9 +39,9 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
         on_click=on_delete,
     )
 
-    container = ft.Container(
+    # The app sets this box's max_width from the reading-width setting.
+    reading_box = ft.Container(
         expand=True,
-        padding=24,
         content=ft.Column(
             expand=True,
             controls=[
@@ -49,4 +50,13 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
             ],
         ),
     )
-    return Editor(container, title_field, body_field, back_button, delete_button)
+    container = ft.Container(
+        expand=True,
+        padding=24,
+        content=ft.Column(
+            expand=True,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[reading_box],
+        ),
+    )
+    return Editor(container, title_field, body_field, back_button, delete_button, reading_box)

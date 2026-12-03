@@ -7,6 +7,7 @@ from settings import (
     EDITOR_FONT_SIZE,
     FONT_FAMILIES,
     LINE_HEIGHT,
+    READING_WIDTH,
     TITLE_FONT_SIZE,
     font_args,
 )
@@ -21,6 +22,8 @@ class SettingsView:
     editor_size_slider: ft.Slider
     title_size_slider: ft.Slider
     line_height_slider: ft.Slider
+    reading_width_slider: ft.Slider
+    reading_width_label: ft.Text
     preview_title: ft.Text
     preview_body: ft.Text
 
@@ -34,18 +37,24 @@ class SettingsView:
             )
 
     def show_preview(self, s) -> None:
-        """Style the preview box from a Settings object."""
+        """Refresh the preview box and the reading-width caption from a Settings object."""
         args = font_args(s.font_family)
         self.preview_title.size = s.title_font_size
         self.preview_title.style = ft.TextStyle(**args)
         self.preview_body.size = s.editor_font_size
         self.preview_body.style = ft.TextStyle(height=s.line_height, **args)
+        self.reading_width_label.value = (
+            "Reading width: Full window"
+            if s.reading_width == 0
+            else f"Reading width: {s.reading_width} px"
+        )
 
     def set_typography(self, s) -> None:
         """Move every typography control to these settings (used by Reset)."""
         self.title_size_slider.value = s.title_font_size
         self.editor_size_slider.value = s.editor_font_size
         self.line_height_slider.value = s.line_height
+        self.reading_width_slider.value = s.reading_width
         self.font_group.value = s.font_family
         self.show_preview(s)
 
@@ -134,6 +143,11 @@ def build_settings_view(
         LINE_HEIGHT, settings.line_height, 10, 1,
         on_typography_change, on_typography_commit,
     )
+    reading_width_slider = _slider(
+        READING_WIDTH, settings.reading_width, 24, 0,  # steps of 50 px
+        on_typography_change, on_typography_commit,
+    )
+    reading_width_label = ft.Text()
 
     preview_title = ft.Text("Grocery list")
     preview_body = ft.Text("Milk, eggs, bread.\nThe quick brown fox jumps over the lazy dog.")
@@ -152,6 +166,8 @@ def build_settings_view(
         editor_size_slider=editor_size_slider,
         title_size_slider=title_size_slider,
         line_height_slider=line_height_slider,
+        reading_width_slider=reading_width_slider,
+        reading_width_label=reading_width_label,
         preview_title=preview_title,
         preview_body=preview_body,
     )
@@ -190,6 +206,8 @@ def build_settings_view(
                     title_size_slider,
                     ft.Text("Line height"),
                     line_height_slider,
+                    reading_width_label,
+                    reading_width_slider,
                     preview,
                     ft.OutlinedButton(content="Reset to defaults", on_click=on_reset_typography),
                 ),

@@ -11,6 +11,7 @@ from settings import COLOR_THEMES, FONT_FAMILIES, THEME_MODES, Settings, font_ar
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
 NARROW_BREAKPOINT = 700   # px; below this we show one pane at a time
+FILL_WIDTH = 100_000      # a cap this large means "fill the window"
 FLET_THEME_MODES = {
     "light": ft.ThemeMode.LIGHT,
     "dark": ft.ThemeMode.DARK,
@@ -86,6 +87,7 @@ class LeafNoteApp:
         self.body_field = editor.body_field
         self.back_button = editor.back_button
         self.delete_button = editor.delete_button
+        self.reading_box = editor.reading_box
         self.apply_typography()
 
         self.divider = ft.VerticalDivider(width=1)
@@ -343,6 +345,7 @@ class LeafNoteApp:
         self.body_field.text_style = ft.TextStyle(
             size=s.editor_font_size, height=s.line_height, **args
         )
+        self.reading_box.max_width = s.reading_width if s.reading_width > 0 else FILL_WIDTH
 
     def on_typography_change(self, e):
         """Live preview while a slider is being dragged."""
@@ -351,6 +354,7 @@ class LeafNoteApp:
         s.editor_font_size = int(view.editor_size_slider.value)
         s.title_font_size = int(view.title_size_slider.value)
         s.line_height = round(float(view.line_height_slider.value), 1)
+        s.reading_width = int(view.reading_width_slider.value)
         self.apply_typography()
         view.show_preview(s)
         self.page.update()
