@@ -57,6 +57,7 @@ class Settings:
     title_font_size: int = 24
     line_height: float = 1.4
     reading_width: int = 0
+    data_dir: str = ""
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "Settings":
@@ -77,12 +78,16 @@ class Settings:
         if font not in FONT_FAMILIES:
             font = defaults.font_family
 
+        data_dir = data.get("data_dir", "")
+        data_dir = data_dir.strip() if isinstance(data_dir, str) else ""
+
         # Future format changes: branch on data.get("version") here.
         return cls(
             version=SCHEMA_VERSION,
             theme_mode=mode,
             color_theme=color,
             font_family=font,
+            data_dir=data_dir,
             editor_font_size=_number(
                 data.get("editor_font_size"), EDITOR_FONT_SIZE, defaults.editor_font_size, int
             ),

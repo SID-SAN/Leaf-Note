@@ -3,15 +3,14 @@ import os
 from pathlib import Path
 
 from models import Note
-from paths import data_dir
-
+from paths import default_data_dir, notes_dir
 
 def notes_file() -> Path:
-    return data_dir() / "notes.json"
+    return notes_dir() / "notes.json"
 
 
 def settings_file() -> Path:
-    return data_dir() / "settings.json"
+    return default_data_dir() / "settings.json"
 
 
 def load_notes(path: Path | None = None) -> list[Note]:

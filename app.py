@@ -1,7 +1,7 @@
 import threading
 
 import flet as ft
-
+from paths import use_notes_dir
 from models import Note
 from storage import load_notes, load_settings, save_notes, save_settings
 from ui.editor import build_editor
@@ -21,10 +21,11 @@ FLET_THEME_MODES = {
 class LeafNoteApp:
     def __init__(self, page: ft.Page):
         self.page = page
+        self.settings = Settings.from_dict(load_settings())
+        self.storage_notice = use_notes_dir(self.settings.data_dir)
         self.notes: list[Note] = load_notes()
         self.current: Note | None = None
-        self.query = ""
-        self.settings = Settings.from_dict(load_settings())        
+        self.query = ""     
         self.narrow: bool | None = None  # set by apply_layout
         self.show_editor = False         # only matters in narrow mode
         self.settings_open = False       # settings view replaces the editor pane
