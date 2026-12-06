@@ -1,9 +1,19 @@
 import os
 import sys
 from pathlib import Path
+import subprocess
 
 _notes_dir: Path | None = None  # set by use_notes_dir(); None means the default folder
+IS_MOBILE = sys.platform in ("android", "ios")
 
+def open_folder(folder: Path) -> None:
+    """Show a folder in the system file manager (desktop only)."""
+    if sys.platform == "win32":
+        os.startfile(folder)  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(folder)])
+    else:
+        subprocess.Popen(["xdg-open", str(folder)])
 
 def default_data_dir() -> Path:
     """Folder for settings.json, and the default folder for notes."""

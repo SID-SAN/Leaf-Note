@@ -1,7 +1,7 @@
 import threading
 
 import flet as ft
-from paths import use_notes_dir
+from paths import default_data_dir, notes_dir, open_folder, use_notes_dir
 from models import Note
 from storage import load_notes, load_settings, save_notes, save_settings
 from ui.editor import build_editor
@@ -73,6 +73,7 @@ class LeafNoteApp:
             on_typography_change=self.on_typography_change,
             on_typography_commit=self.on_typography_commit,
             on_reset_typography=self.reset_typography,
+            on_open_folder=self.open_data_folder
         )
         self.settings_ui = settings_view
         self.settings_view = settings_view.container
@@ -100,6 +101,7 @@ class LeafNoteApp:
                 spacing=0,
                 controls=[self.sidebar, self.divider, self.editor, self.settings_view],            )
         )
+        self.refresh_storage_info()
 
     # ---------- saving ----------
     def schedule_save(self):
@@ -275,6 +277,15 @@ class LeafNoteApp:
             self.apply_layout()
         else:
             self.refresh_list()
+
+    def refresh_storage_info(self):
+        folder = notes_dir()
+        self.settings_ui.show_storage(
+            str(folder), folder == default_data_dir(), self.storage_notice
+        )
+
+    def open_data_folder(self, e=None):
+        open_folder(notes_dir())
 
     def on_title_change(self, e):
         if self.current is None:
