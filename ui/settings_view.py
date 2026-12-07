@@ -26,6 +26,7 @@ class SettingsView:
     reading_width_label: ft.Text
     folder_label: ft.Text
     notice_label: ft.Text
+    reset_folder_button: ft.OutlinedButton
     preview_title: ft.Text
     preview_body: ft.Text
 
@@ -60,11 +61,14 @@ class SettingsView:
         self.font_group.value = s.font_family
         self.show_preview(s)
 
-    def show_storage(self, folder: str, is_default: bool, notice: str | None) -> None:
+    def show_storage(
+        self, folder: str, is_default: bool, notice: str | None, can_reset: bool
+    ) -> None:
         kind = "default location" if is_default else "custom location"
         self.folder_label.value = f"{folder}\n({kind})"
         self.notice_label.value = notice or ""
         self.notice_label.visible = bool(notice)
+        self.reset_folder_button.visible = can_reset and not IS_MOBILE
 
 def _section(title: str, *controls: ft.Control) -> ft.Column:
     return ft.Column(
@@ -97,6 +101,8 @@ def build_settings_view(
     on_typography_commit,
     on_reset_typography,
     on_open_folder,
+    on_change_folder,
+    on_reset_folder,
 ) -> SettingsView:
     close_button = ft.IconButton(
         icon=ft.Icons.ARROW_BACK,
@@ -168,6 +174,10 @@ def build_settings_view(
 
     folder_label = ft.Text()
     notice_label = ft.Text(color=ft.Colors.ERROR, visible=False)
+    reset_folder_button = ft.OutlinedButton(
+        content="Use default folder", on_click=on_reset_folder, visible=False
+    )
+
     view = SettingsView(
         container=None,  # type: ignore[arg-type]
         theme_group=theme_group,
@@ -180,6 +190,7 @@ def build_settings_view(
         reading_width_label=reading_width_label,
         folder_label=folder_label,
         notice_label=notice_label,
+        reset_folder_button=reset_folder_button,
         preview_title=preview_title,
         preview_body=preview_body,
     )
@@ -228,10 +239,23 @@ def build_settings_view(
                     ft.Text("Notes folder"),
                     folder_label,
                     notice_label,
-                    ft.OutlinedButton(
-                        content="Open folder",
-                        on_click=on_open_folder,
-                        visible=not IS_MOBILE,
+                    ft.Row(
+                        wrap=True,
+                        spacing=8,
+                        run_spacing=8,
+                        controls=[
+                            ft.OutlinedButton(
+                                content="Change folder…",
+                                on_click=on_change_folder,
+                                visible=not IS_MOBILE,
+                            ),
+                            reset_folder_button,
+                            ft.OutlinedButton(
+                                content="Open folder",
+                                on_click=on_open_folder,
+                                visible=not IS_MOBILE,
+                            ),
+                        ],
                     ),
                 ),
             ],

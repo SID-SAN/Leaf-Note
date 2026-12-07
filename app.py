@@ -1,13 +1,29 @@
 import threading
-
 import flet as ft
-from paths import default_data_dir, notes_dir, open_folder, use_notes_dir
 from models import Note
-from storage import load_notes, load_settings, save_notes, save_settings
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
 from ui.settings_view import build_settings_view
 from settings import COLOR_THEMES, FONT_FAMILIES, THEME_MODES, Settings, font_args
+
+from pathlib import Path
+from paths import (
+    IS_MOBILE,
+    default_data_dir,
+    is_usable_folder,
+    notes_dir,
+    open_folder,
+    use_notes_dir,
+)
+from storage import (
+    NOTES_FILENAME,
+    count_notes,
+    load_notes,
+    load_settings,
+    notes_file,
+    save_notes,
+    save_settings,
+)
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
 NARROW_BREAKPOINT = 700   # px; below this we show one pane at a time
@@ -64,6 +80,9 @@ class LeafNoteApp:
             on_back=self.go_back,
             on_delete=self.confirm_delete,
         )
+
+        # A service: it registers itself with the page, but we must keep a reference.
+        self.folder_picker = None if IS_MOBILE else ft.FilePicker()
         settings_view = build_settings_view(
             settings=self.settings,
             on_close=self.close_settings,
@@ -73,7 +92,9 @@ class LeafNoteApp:
             on_typography_change=self.on_typography_change,
             on_typography_commit=self.on_typography_commit,
             on_reset_typography=self.reset_typography,
-            on_open_folder=self.open_data_folder
+            on_open_folder=self.open_data_folder,
+            on_change_folder=self.on_change_folder,
+            on_reset_folder=self.on_reset_folder,
         )
         self.settings_ui = settings_view
         self.settings_view = settings_view.container
@@ -281,11 +302,11 @@ class LeafNoteApp:
     def refresh_storage_info(self):
         folder = notes_dir()
         self.settings_ui.show_storage(
-            str(folder), folder == default_data_dir(), self.storage_notice
+            str(folder),
+            folder == default_data_dir(),
+            self.storage_notice,
+            can_reset=bool(self.settings.data_dir),
         )
-
-    def open_data_folder(self, e=None):
-        open_folder(notes_dir())
 
     def on_title_change(self, e):
         if self.current is None:
@@ -304,6 +325,131 @@ class LeafNoteApp:
         self.schedule_save()
         self.refresh_list()
 
+    def open_data_folder(self, e=None):
+        open_folder(notes_dir())
+
+    # ---------- data folder ----------
+    def _show_message(self, title: str, message: str):
+        self.page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text(title),
+                content=ft.Text(message),
+                actions=[ft.TextButton(content="OK", on_click=lambda _: self.page.pop_dialog())],
+            )
+        )
+
+    def _confirm(self, title: str, message: str, confirm_label: str, on_confirm):
+        def cancel(_):
+            self.page.pop_dialog()
+
+        def accept(_):
+            self.page.pop_dialog()
+            on_confirm()
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text(title),
+                content=ft.Text(message),
+                actions=[
+                    ft.TextButton(content="Cancel", on_click=cancel),
+                    ft.TextButton(content=confirm_label, on_click=accept),
+                ],
+                actions_alignment=ft.MainAxisAlignment.END,
+            )
+        )
+
+    async def on_change_folder(self, e=None):
+        chosen = await self.folder_picker.get_directory_path(
+            dialog_title="Choose a folder for your notes",
+            initial_directory=str(notes_dir()),
+        )
+        if chosen:
+            self.change_notes_folder(Path(chosen))
+
+    def on_reset_folder(self, e=None):
+        self.change_notes_folder(default_data_dir())
+
+    def _set_data_dir(self, target: Path):
+        """Point the setting at this folder (empty setting = the default folder)."""
+        is_default = target.resolve() == default_data_dir().resolve()
+        self.settings.data_dir = "" if is_default else str(target)
+        save_settings(self.settings.to_dict())
+        self.storage_notice = use_notes_dir(self.settings.data_dir)
+        self.refresh_storage_info()
+
+    def change_notes_folder(self, target: Path):
+        if target.resolve() == notes_dir().resolve():
+            # Already using that folder; just make the setting match.
+            self._set_data_dir(target)
+            self.page.update()
+            return
+        if not is_usable_folder(target):
+            self._show_message(
+                "Can't use that folder",
+                f"Leaf Note can't write to {target}. Choose another folder.",
+            )
+            return
+
+        target_file = target / NOTES_FILENAME
+        if target_file.exists():
+            found = count_notes(target_file)
+            if found is None:
+                self._show_message(
+                    "Can't read that folder's notes",
+                    f"{target_file} exists but isn't a readable notes file. "
+                    "Choose another folder.",
+                )
+                return
+            self._confirm(
+                "Use the notes in that folder?",
+                f"{target} already has a notes file with {found} notes. Leaf Note will "
+                f"switch to it. Your current {len(self.notes)} notes stay where they are.",
+                "Switch",
+                lambda: self._use_existing_notes(target),
+            )
+        else:
+            self._confirm(
+                "Move your notes?",
+                f"Your {len(self.notes)} notes will be copied to {target}. "
+                "The old file is kept as notes.before-move.json.",
+                "Move notes",
+                lambda: self._move_notes(target),
+            )
+
+    def _move_notes(self, target: Path):
+        self.save_now()  # make sure the old file is up to date
+        old_file = notes_file()
+        new_file = target / NOTES_FILENAME
+        try:
+            save_notes(self.notes, new_file)
+            if count_notes(new_file) != len(self.notes):
+                raise OSError("The copy could not be verified")
+        except OSError as err:
+            self._show_message("Couldn't move your notes", f"{err}. Nothing was changed.")
+            return
+        if old_file.exists():
+            try:
+                old_file.replace(old_file.with_name("notes.before-move.json"))
+            except OSError:
+                pass  # leaving the old file in place is harmless
+        self._set_data_dir(target)
+        self.page.update()
+
+    def _use_existing_notes(self, target: Path):
+        self.save_now()  # keep the folder we're leaving up to date
+        self._set_data_dir(target)
+        self.notes = load_notes()
+        self.current = None
+        self.query = ""
+        self.search.value = ""
+        self.refresh_list()
+        if self.notes:
+            self.select_note(self._ordered()[0])
+        else:
+            self.show_empty()
+        self.page.update()
+        
     # ---------- theme ----------
     def _is_dark(self) -> bool:
         """True if the app is currently showing dark colours."""

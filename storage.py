@@ -5,9 +5,20 @@ from pathlib import Path
 from models import Note
 from paths import default_data_dir, notes_dir
 
+NOTES_FILENAME = "notes.json"
 def notes_file() -> Path:
-    return notes_dir() / "notes.json"
+    return notes_dir() / NOTES_FILENAME
 
+def count_notes(path: Path) -> int | None:
+    """Number of notes in a notes file, or None if it's missing or unreadable.
+
+    Unlike load_notes, this never touches the file.
+    """
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return len(raw) if isinstance(raw, list) else None
+    except (OSError, json.JSONDecodeError):
+        return None
 
 def settings_file() -> Path:
     return default_data_dir() / "settings.json"
