@@ -62,10 +62,15 @@ class SettingsView:
         self.show_preview(s)
 
     def show_storage(
-        self, folder: str, is_default: bool, notice: str | None, can_reset: bool
+        self,
+        folder: str,
+        is_default: bool,
+        notice: str | None,
+        can_reset: bool,
+        backups: int,
     ) -> None:
         kind = "default location" if is_default else "custom location"
-        self.folder_label.value = f"{folder}\n({kind})"
+        self.folder_label.value = f"{folder}\n({kind})\nBackups: {backups} saved"
         self.notice_label.value = notice or ""
         self.notice_label.visible = bool(notice)
         self.reset_folder_button.visible = can_reset and not IS_MOBILE
@@ -103,6 +108,7 @@ def build_settings_view(
     on_open_folder,
     on_change_folder,
     on_reset_folder,
+    on_open_backups,
 ) -> SettingsView:
     close_button = ft.IconButton(
         icon=ft.Icons.ARROW_BACK,
@@ -253,6 +259,11 @@ def build_settings_view(
                             ft.OutlinedButton(
                                 content="Open folder",
                                 on_click=on_open_folder,
+                                visible=not IS_MOBILE,
+                            ),
+                            ft.OutlinedButton(
+                                content="Open backups folder",
+                                on_click=on_open_backups,
                                 visible=not IS_MOBILE,
                             ),
                         ],

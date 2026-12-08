@@ -23,6 +23,9 @@ from storage import (
     notes_file,
     save_notes,
     save_settings,
+    backup_notes,
+    backups_dir,
+    list_backups
 )
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
@@ -40,6 +43,7 @@ class LeafNoteApp:
         self.settings = Settings.from_dict(load_settings())
         self.storage_notice = use_notes_dir(self.settings.data_dir)
         self.notes: list[Note] = load_notes()
+        backup_notes()  # safety copy of the notes as they were when the app opened
         self.current: Note | None = None
         self.query = ""     
         self.narrow: bool | None = None  # set by apply_layout
@@ -95,6 +99,7 @@ class LeafNoteApp:
             on_open_folder=self.open_data_folder,
             on_change_folder=self.on_change_folder,
             on_reset_folder=self.on_reset_folder,
+            on_open_backups=self.open_backups_folder,
         )
         self.settings_ui = settings_view
         self.settings_view = settings_view.container
@@ -284,6 +289,9 @@ class LeafNoteApp:
         )
 
     def delete_note(self, note: Note):
+        self.save_now()                 # make sure the file on disk is current
+        backup_notes(force=True)        # keep a copy from before the deletion
+        self.refresh_storage_info()
         self.notes = [n for n in self.notes if n.id != note.id]
         self.save_now()
         if self.current is not None and self.current.id == note.id:
@@ -306,7 +314,13 @@ class LeafNoteApp:
             folder == default_data_dir(),
             self.storage_notice,
             can_reset=bool(self.settings.data_dir),
+            backups=len(list_backups()),
         )
+
+    def open_backups_folder(self, e=None):
+        folder = backups_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        open_folder(folder)
 
     def on_title_change(self, e):
         if self.current is None:
