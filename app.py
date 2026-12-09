@@ -5,8 +5,9 @@ from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
 from ui.settings_view import build_settings_view
 from settings import COLOR_THEMES, FONT_FAMILIES, THEME_MODES, Settings, font_args
-
 from pathlib import Path
+from transfer import EXPORT_FORMATS, IMPORT_EXTENSIONS, export_notes, import_files, merge_notes, safe_filename
+
 from paths import (
     IS_MOBILE,
     default_data_dir,
@@ -100,6 +101,8 @@ class LeafNoteApp:
             on_change_folder=self.on_change_folder,
             on_reset_folder=self.on_reset_folder,
             on_open_backups=self.open_backups_folder,
+            on_export=self.open_export_dialog,
+            on_import=self.on_import,
         )
         self.settings_ui = settings_view
         self.settings_view = settings_view.container
@@ -372,6 +375,114 @@ class LeafNoteApp:
                 actions_alignment=ft.MainAxisAlignment.END,
             )
         )
+
+    def _notify(self, text: str):
+        self.page.show_dialog(ft.SnackBar(content=ft.Text(text)))
+
+    def open_export_dialog(self, e=None):
+        if self.folder_picker is None:
+            return
+        scope = ft.RadioGroup(
+            value="all" if self.current is None else "current",
+            content=ft.Column(
+                tight=True,
+                controls=[
+                    ft.Radio(value="current", label="Open note", disabled=self.current is None),
+                    ft.Radio(value="all", label=f"All notes ({len(self.notes)})"),
+                ],
+            ),
+        )
+        fmt = ft.RadioGroup(
+            value="md",
+            content=ft.Column(
+                tight=True,
+                controls=[ft.Radio(value=k, label=v) for k, v in EXPORT_FORMATS.items()],
+            ),
+        )
+
+        async def go(_):
+            self.page.pop_dialog()
+            await self._export(scope.value, fmt.value)
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Export"),
+                content=ft.Column(
+                    tight=True,
+                    width=320,
+                    controls=[ft.Text("What to export"), scope, ft.Text("Format"), fmt],
+                ),
+                actions=[
+                    ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
+                    ft.Button(content="Export", on_click=go),
+                ],
+            )
+        )
+
+    async def _export(self, scope: str, fmt: str):
+        self.save_now()
+        notes = [self.current] if scope == "current" and self.current else list(self.notes)
+        if not notes:
+            self._notify("There are no notes to export.")
+            return
+        try:
+            if fmt == "json" or len(notes) == 1:
+                if fmt == "json":
+                    name = "leaf-note-export.json" if len(notes) > 1 else f"{safe_filename(notes[0].title)}.json"
+                else:
+                    name = f"{safe_filename(notes[0].title)}.{fmt}"
+                chosen = await self.folder_picker.save_file(
+                    dialog_title="Export",
+                    file_name=name,
+                    allowed_extensions=[fmt],
+                )
+                if not chosen:
+                    return
+                target = Path(chosen)
+                if len(notes) == 1 and fmt != "json":
+                    # single md/txt note: write the one file the user named
+                    from transfer import note_to_text
+                    target.write_text(note_to_text(notes[0], fmt), encoding="utf-8")
+                else:
+                    export_notes(notes, target, fmt)
+                self._notify(f"Exported to {target.name}")
+            else:
+                folder = await self.folder_picker.get_directory_path(dialog_title="Export to folder")
+                if not folder:
+                    return
+                count = export_notes(notes, Path(folder), fmt)
+                self._notify(f"Exported {count} notes to {folder}")
+        except OSError as err:
+            self._notify(f"Export failed: {err.strerror or err}")
+
+    async def on_import(self, e=None):
+        if self.folder_picker is None:
+            return
+        files = await self.folder_picker.pick_files(
+            dialog_title="Import notes",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=IMPORT_EXTENSIONS,
+            allow_multiple=True,
+        )
+        paths = [Path(f.path) for f in files or [] if f.path]
+        if not paths:
+            return
+        self.save_now()
+        backup_notes(force=True)  # safety copy from before the import
+        result = import_files(paths)
+        added, updated, skipped = merge_notes(self.notes, result.notes)
+        self.save_now()
+        self.refresh_list()
+        self.refresh_storage_info()
+        parts = [f"{added} added"]
+        if updated:
+            parts.append(f"{updated} updated")
+        if skipped:
+            parts.append(f"{skipped} unchanged")
+        if result.errors:
+            parts.append(f"{len(result.errors)} failed ({result.errors[0]})")
+        self._notify("Import: " + ", ".join(parts))
 
     async def on_change_folder(self, e=None):
         chosen = await self.folder_picker.get_directory_path(

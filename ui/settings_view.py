@@ -109,6 +109,8 @@ def build_settings_view(
     on_change_folder,
     on_reset_folder,
     on_open_backups,
+    on_export,
+    on_import,
 ) -> SettingsView:
     close_button = ft.IconButton(
         icon=ft.Icons.ARROW_BACK,
@@ -264,6 +266,16 @@ def build_settings_view(
                             ft.OutlinedButton(
                                 content="Open backups folder",
                                 on_click=on_open_backups,
+                                visible=not IS_MOBILE,
+                            ),
+                            ft.OutlinedButton(
+                                content="Export…",
+                                on_click=on_export,
+                                visible=not IS_MOBILE,
+                            ),
+                            ft.OutlinedButton(
+                                content="Import…",
+                                on_click=on_import,
                                 visible=not IS_MOBILE,
                             ),
                         ],
