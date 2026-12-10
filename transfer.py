@@ -3,7 +3,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-
+from storage import notes_payload, parse_notes_data
 from models import Note
 
 EXPORT_FORMATS = {
@@ -49,8 +49,10 @@ def export_notes(notes: list[Note], target: Path, fmt: str) -> int:
     json: `target` is the file to write.  md/txt: `target` is a folder.
     """
     if fmt == "json":
-        data = [n.to_dict() for n in notes]
-        target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        target.write_text(
+            json.dumps(notes_payload(notes), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
         return 1
     target.mkdir(parents=True, exist_ok=True)
     for note in notes:
@@ -84,7 +86,8 @@ def import_files(paths: list[Path]) -> ImportResult:
         try:
             text = path.read_text(encoding="utf-8-sig")
             if ext == "json":
-                raw = json.loads(text)
+                notes, _ = parse_notes_data(json.loads(text))
+                result.notes.extend(notes)
                 if isinstance(raw, dict):
                     raw = raw.get("notes", [])  # also accept {"notes": [...]}
                 result.notes.extend(Note.from_dict(item) for item in raw)

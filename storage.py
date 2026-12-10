@@ -12,6 +12,44 @@ NOTES_FILENAME = "notes.json"
 def notes_file() -> Path:
     return notes_dir() / NOTES_FILENAME
 
+NOTES_SCHEMA_VERSION = 1
+
+
+def _migrate_v0_to_v1(data):
+    """v0: a bare list of notes -> v1: {"version": 1, "notes": [...]}."""
+    return {"notes": data}
+
+
+# version N -> function that upgrades the data from N to N+1.
+# To change the format later: bump NOTES_SCHEMA_VERSION and add an entry here.
+MIGRATIONS = {0: _migrate_v0_to_v1}
+
+
+def notes_payload(notes: list[Note]) -> dict:
+    return {
+        "version": NOTES_SCHEMA_VERSION,
+        "notes": [note.to_dict() for note in notes],
+    }
+
+
+def parse_notes_data(raw) -> tuple[list[Note], int]:
+    """Migrate raw JSON up to the current schema.
+
+    Returns (notes, version the data had before migrating).
+    """
+    if isinstance(raw, list):
+        original = 0
+        data = raw
+    else:
+        original = int(raw.get("version", 1))
+        data = raw
+    version = original
+    while version < NOTES_SCHEMA_VERSION:
+        data = MIGRATIONS[version](data)
+        version += 1
+    items = data["notes"] if isinstance(data, dict) else data
+    return [Note.from_dict(item) for item in items], original
+
 def count_notes(path: Path) -> int | None:
     """Number of notes in a notes file, or None if it's missing or unreadable.
 
@@ -33,8 +71,8 @@ def load_notes(path: Path | None = None) -> list[Note]:
         return []
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        return [Note.from_dict(item) for item in raw]
-    except (json.JSONDecodeError, OSError, TypeError, AttributeError):
+        notes, original = parse_notes_data(raw)
+    except (json.JSONDecodeError, OSError, TypeError, AttributeError, KeyError, ValueError):
         # Unreadable file: keep a copy instead of silently losing it.
         try:
             path.replace(path.with_suffix(".corrupt.json"))
@@ -42,15 +80,32 @@ def load_notes(path: Path | None = None) -> list[Note]:
             pass
         return []
 
+    if original < NOTES_SCHEMA_VERSION:
+        backup_notes(force=True, path=path)  # keep the old-format file
+        try:
+            save_notes(notes, path)          # upgrade it on disk
+        except OSError:
+            pass
+    elif original > NOTES_SCHEMA_VERSION:
+        # Written by a newer version of the app: keep a copy so a later
+        # save from this older version can't destroy anything.
+        keep = path.with_name(f"notes.from-v{original}.json")
+        if not keep.exists():
+            try:
+                shutil.copyfile(path, keep)
+            except OSError:
+                pass
+    return notes
 
 def save_notes(notes: list[Note], path: Path | None = None) -> None:
     path = path or notes_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    data = [note.to_dict() for note in notes]
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.write_text(
+        json.dumps(notes_payload(notes), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
     os.replace(tmp, path)  # atomic: a crash mid-write can't corrupt notes.json
-
 
 def load_settings(path: Path | None = None) -> dict:
     path = path or settings_file()
