@@ -46,6 +46,12 @@ def _number(value, bounds, default, kind):
     low, high = bounds
     return max(low, min(high, number))
 
+def _optional_number(value, low=-20000, high=20000):
+    """int or None: for values that may legitimately be 'not set'."""
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return None
 
 @dataclass
 class Settings:
@@ -58,6 +64,12 @@ class Settings:
     line_height: float = 1.4
     reading_width: int = 0
     data_dir: str = ""
+    window_width: int = 0              # 0 = not saved yet, use the default size
+    window_height: int = 0
+    window_left: int | None = None
+    window_top: int | None = None
+    window_maximized: bool = False
+    last_note_id: str = ""
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "Settings":
@@ -100,6 +112,12 @@ class Settings:
             reading_width=_number(
                 data.get("reading_width"), READING_WIDTH, defaults.reading_width, int
             ),
+            window_width=_number(data.get("window_width"), (0, 10000), 0, int),
+            window_height=_number(data.get("window_height"), (0, 10000), 0, int),
+            window_left=_optional_number(data.get("window_left")),
+            window_top=_optional_number(data.get("window_top")),
+            window_maximized=bool(data.get("window_maximized", False)),
+            last_note_id=str(data.get("last_note_id") or ""),
         )
 
     def to_dict(self) -> dict:

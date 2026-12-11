@@ -7,7 +7,7 @@ from ui.settings_view import build_settings_view
 from settings import COLOR_THEMES, FONT_FAMILIES, THEME_MODES, Settings, font_args
 from pathlib import Path
 from transfer import EXPORT_FORMATS, IMPORT_EXTENSIONS, export_notes, import_files, merge_notes, safe_filename
-
+from winstate import get_window_bounds, position_is_visible
 from paths import (
     IS_MOBILE,
     default_data_dir,
@@ -42,6 +42,7 @@ class LeafNoteApp:
     def __init__(self, page: ft.Page):
         self.page = page
         self.settings = Settings.from_dict(load_settings())
+        self.restore_window()
         self.storage_notice = use_notes_dir(self.settings.data_dir)
         self.notes: list[Note] = load_notes()
         backup_notes()  # safety copy of the notes as they were when the app opened
@@ -66,7 +67,8 @@ class LeafNoteApp:
         self._build_ui()
         self.refresh_list()
         if self.notes:
-            self.select_note(self._ordered()[0])
+            last = next((n for n in self.notes if n.id == self.settings.last_note_id), None)
+            self.select_note(last or self._ordered()[0])
         else:
             self.show_empty()
         self.apply_layout()
@@ -665,7 +667,39 @@ class LeafNoteApp:
         self.page.update()
 
     # ---------- window ----------
+    def restore_window(self):
+        if IS_MOBILE:
+            return
+        s, w = self.settings, self.page.window
+        if s.window_width >= w.min_width and s.window_height >= w.min_height:
+            w.width, w.height = s.window_width, s.window_height
+        if (
+            s.window_left is not None
+            and s.window_top is not None
+            and position_is_visible(s.window_left, s.window_top)
+        ):
+            w.left, w.top = s.window_left, s.window_top
+        if s.window_maximized:
+            w.maximized = True
+
+    def remember_window(self):
+        s = self.settings
+        s.last_note_id = self.current.id if self.current else ""
+        if not IS_MOBILE:
+            bounds = get_window_bounds(self.page.title)
+            if bounds:
+                s.window_maximized = bounds["maximized"]
+                if not bounds["maximized"] and not bounds["minimized"]:
+                    s.window_width, s.window_height = bounds["width"], bounds["height"]
+                    s.window_left, s.window_top = bounds["left"], bounds["top"]
+            else:
+                # Not Windows, or the window couldn't be found: only the
+                # maximized state is reliable here.
+                s.window_maximized = bool(self.page.window.maximized)
+        save_settings(s.to_dict())
+
     async def on_window_event(self, e: ft.WindowEvent):
         if e.type == ft.WindowEventType.CLOSE:
             self.flush()
+            self.remember_window()
             await self.page.window.destroy()
