@@ -11,6 +11,7 @@ class Editor:
     back_button: ft.IconButton
     delete_button: ft.IconButton
     reading_box: ft.Container
+    status_label: ft.Text
 
 
 def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
@@ -39,6 +40,11 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
         on_click=on_delete,
     )
 
+    status_label = ft.Text(
+        "",
+        size=12,
+        color=ft.Colors.ON_SURFACE_VARIANT,
+    )
     # The app sets this box's max_width from the reading-width setting.
     reading_box = ft.Container(
         expand=True,
@@ -47,6 +53,7 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
             controls=[
                 ft.Row(controls=[back_button, title_field, delete_button]),
                 body_field,
+                status_label,
             ],
         ),
     )
@@ -59,4 +66,4 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
             controls=[reading_box],
         ),
     )
-    return Editor(container, title_field, body_field, back_button, delete_button, reading_box)
+    return Editor(container, title_field, body_field, back_button, delete_button, reading_box, status_label)

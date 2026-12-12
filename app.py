@@ -55,6 +55,7 @@ class LeafNoteApp:
         self._save_timer: threading.Timer | None = None
         self._save_lock = threading.Lock()
         self._dirty = False
+        self._save_failed = False
 
         page.theme_mode = FLET_THEME_MODES[self.settings.theme_mode]
         self.apply_theme()
@@ -116,6 +117,7 @@ class LeafNoteApp:
         self.theme_button = sidebar.theme_button
 
         self.editor = editor.container
+        self.status_label = editor.status_label
         self.title_field = editor.title_field
         self.body_field = editor.body_field
         self.back_button = editor.back_button
@@ -153,7 +155,43 @@ class LeafNoteApp:
             if not self._dirty:
                 return
             self._dirty = False
-            save_notes(list(self.notes))
+            try:
+                save_notes(list(self.notes))
+                self._save_failed = False
+            except OSError:
+                self._dirty = True        # still unsaved; the next edit retries
+                self._save_failed = True
+        self._push_status()
+
+    def _status_text(self) -> str:
+        if self.current is None:
+            return ""
+        words = len(self.current.content.split())
+        noun = "word" if words == 1 else "words"
+        if self._save_failed:
+            state = "Couldn't save"
+        elif self._dirty:
+            state = "Saving…"
+        else:
+            state = "Saved"
+        return f"{words} {noun} · {state}"
+
+    def show_status(self):
+        """Update the footer. Main thread only."""
+        label = self.status_label
+        label.value = self._status_text()
+        if label.page:
+            label.update()
+
+    def _push_status(self):
+        """Update the footer from any thread (e.g. the autosave timer)."""
+        async def refresh():
+            self.show_status()
+
+        try:
+            self.page.run_task(refresh)
+        except Exception:
+            pass  # window already closing
 
     def save_now(self):
         self._dirty = True
@@ -194,6 +232,7 @@ class LeafNoteApp:
         self.body_field.disabled = True
         self.delete_button.disabled = True
         self.page.update()
+        self.show_status()
 
     def select_note(self, note: Note):
         self.flush()  # don't leave edits to the previous note unsaved
@@ -205,6 +244,7 @@ class LeafNoteApp:
         self.delete_button.disabled = False
         self.refresh_list()
         self.page.update()
+        self.show_status()
 
     # ---------- layout ----------
     def _width(self) -> float:
@@ -332,12 +372,14 @@ class LeafNoteApp:
             return
         self.current.title = e.control.value
         self._touch()
+        self.show_status()
 
     def on_body_change(self, e):
         if self.current is None:
             return
         self.current.content = e.control.value
         self._touch()
+        self.show_status()
 
     def _touch(self):
         self.current.touch()
