@@ -13,6 +13,7 @@ class Note:
     title: str = ""
     content: str = ""
     updated_at: str = field(default_factory=_now)
+    created_at: str = field(default_factory=_now)
 
     def touch(self) -> None:
         self.updated_at = _now()
@@ -22,9 +23,11 @@ class Note:
 
     @classmethod
     def from_dict(cls, data: dict) -> "Note":
+        updated = data.get("updated_at") or _now()
         return cls(
             id=data.get("id") or uuid.uuid4().hex,
             title=data.get("title", ""),
             content=data.get("content", ""),
-            updated_at=data.get("updated_at") or _now(),
+            updated_at=updated,
+            created_at=data.get("created_at") or updated,
         )

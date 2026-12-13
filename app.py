@@ -8,6 +8,8 @@ from settings import COLOR_THEMES, FONT_FAMILIES, THEME_MODES, Settings, font_ar
 from pathlib import Path
 from transfer import EXPORT_FORMATS, IMPORT_EXTENSIONS, export_notes, import_files, merge_notes, safe_filename
 from winstate import get_window_bounds, position_is_visible
+from timeago import format_date
+
 from paths import (
     IS_MOBILE,
     default_data_dir,
@@ -174,7 +176,9 @@ class LeafNoteApp:
             state = "Saving…"
         else:
             state = "Saved"
-        return f"{words} {noun} · {state}"
+        created = format_date(self.current.created_at)
+        suffix = f" · Created {created}" if created else ""
+        return f"{words} {noun} · {state}{suffix}"
 
     def show_status(self):
         """Update the footer. Main thread only."""

@@ -12,17 +12,24 @@ NOTES_FILENAME = "notes.json"
 def notes_file() -> Path:
     return notes_dir() / NOTES_FILENAME
 
-NOTES_SCHEMA_VERSION = 1
+NOTES_SCHEMA_VERSION = 2
 
 
 def _migrate_v0_to_v1(data):
     """v0: a bare list of notes -> v1: {"version": 1, "notes": [...]}."""
     return {"notes": data}
 
+def _migrate_v1_to_v2(data):
+    """v2 adds created_at to every note (old notes: same as their last edit)."""
+    notes = []
+    for item in data.get("notes", []):
+        if isinstance(item, dict):
+            item = {**item, "created_at": item.get("created_at") or item.get("updated_at")}
+        notes.append(item)
+    return {**data, "notes": notes}
 
-# version N -> function that upgrades the data from N to N+1.
-# To change the format later: bump NOTES_SCHEMA_VERSION and add an entry here.
-MIGRATIONS = {0: _migrate_v0_to_v1}
+
+MIGRATIONS = {0: _migrate_v0_to_v1, 1: _migrate_v1_to_v2}
 
 
 def notes_payload(notes: list[Note]) -> dict:
