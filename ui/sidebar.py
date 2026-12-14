@@ -1,9 +1,7 @@
 from dataclasses import dataclass
 from timeago import relative_time
 import flet as ft
-
-from models import Note
-
+from models import Note, derive_title
 
 @dataclass
 class Sidebar:
@@ -53,12 +51,17 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings) -> Sideb
     return Sidebar(container, search, notes_list, theme_button)
 
 def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
-    text = note.content.strip()
-    preview = text.splitlines()[0] if text else "Empty note"
+    lines = [ln.strip() for ln in note.content.splitlines() if ln.strip()]
+    title = note.title.strip() or derive_title(note.content) or "Untitled"
+    if note.title.strip():
+        preview = lines[0] if lines else "Empty note"
+    else:
+        # the first line is already used as the title
+        preview = lines[1] if len(lines) > 1 else ("" if lines else "Empty note")
     when = relative_time(note.updated_at)
-    subtitle = f"{when} · {preview}" if when else preview
+    subtitle = " · ".join(part for part in (when, preview) if part)
     return ft.ListTile(
-        title=ft.Text(note.title or "Untitled", max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+        title=ft.Text(title, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
         subtitle=ft.Text(subtitle, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
         selected=selected,
         dense=True,

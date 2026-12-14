@@ -70,6 +70,7 @@ class Settings:
     window_top: int | None = None
     window_maximized: bool = False
     last_note_id: str = ""
+    auto_title: bool = True
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "Settings":
@@ -118,6 +119,7 @@ class Settings:
             window_top=_optional_number(data.get("window_top")),
             window_maximized=bool(data.get("window_maximized", False)),
             last_note_id=str(data.get("last_note_id") or ""),
+            auto_title=bool(data.get("auto_title", True)),
         )
 
     def to_dict(self) -> dict:

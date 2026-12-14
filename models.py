@@ -1,11 +1,19 @@
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-
+import re
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
+_PREFIX = re.compile(r"^(?:(?:#{1,6}|[-*+>])(?:\s+|$))+")
+def derive_title(content: str, limit: int = 60) -> str:
+    """First non-empty line of a note, minus Markdown markers; '' if none."""
+    for line in content.splitlines():
+        line = _PREFIX.sub("", line.strip()).strip()
+        if line:
+            return line[:limit].rstrip()
+    return ""
 
 @dataclass
 class Note:

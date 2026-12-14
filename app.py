@@ -1,6 +1,6 @@
 import threading
 import flet as ft
-from models import Note
+from models import Note, derive_title
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
 from ui.settings_view import build_settings_view
@@ -108,6 +108,7 @@ class LeafNoteApp:
             on_open_backups=self.open_backups_folder,
             on_export=self.open_export_dialog,
             on_import=self.on_import,
+            on_auto_title=self.on_auto_title_change,
         )
         self.settings_ui = settings_view
         self.settings_view = settings_view.container
@@ -239,6 +240,7 @@ class LeafNoteApp:
         self.show_status()
 
     def select_note(self, note: Note):
+        self._autotitle(self.current)
         self.flush()  # don't leave edits to the previous note unsaved
         self.current = note
         self.title_field.value = note.title
@@ -279,6 +281,7 @@ class LeafNoteApp:
 
     # ---------- handlers ----------
     def open_settings(self, e=None):
+        self._autotitle(self.current)
         self.settings_open = True
         self.apply_layout()
 
@@ -293,6 +296,7 @@ class LeafNoteApp:
         self.apply_layout()
 
     def go_back(self, e=None):
+        self._autotitle(self.current)
         self.show_editor = False
         self.apply_layout()
 
@@ -389,6 +393,24 @@ class LeafNoteApp:
         self.current.touch()
         self.schedule_save()
         self.refresh_list()
+
+    def _autotitle(self, note: Note | None):
+        """If enabled, give an untitled note a title taken from its first line."""
+        if note is None or not self.settings.auto_title or note.title.strip():
+            return
+        title = derive_title(note.content)
+        if not title:
+            return
+        note.title = title
+        self.schedule_save()
+        if note is self.current:
+            self.title_field.value = title
+            if self.title_field.page:
+                self.title_field.update()
+
+    def on_auto_title_change(self, e):
+        self.settings.auto_title = bool(e.control.value)
+        save_settings(self.settings.to_dict())
 
     def open_data_folder(self, e=None):
         open_folder(notes_dir())
@@ -746,6 +768,7 @@ class LeafNoteApp:
 
     async def on_window_event(self, e: ft.WindowEvent):
         if e.type == ft.WindowEventType.CLOSE:
+            self._autotitle(self.current)
             self.flush()
             self.remember_window()
             await self.page.window.destroy()
