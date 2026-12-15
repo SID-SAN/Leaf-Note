@@ -22,6 +22,7 @@ class Note:
     content: str = ""
     updated_at: str = field(default_factory=_now)
     created_at: str = field(default_factory=_now)
+    pinned: bool = False
 
     def touch(self) -> None:
         self.updated_at = _now()
@@ -38,4 +39,5 @@ class Note:
             content=data.get("content", ""),
             updated_at=updated,
             created_at=data.get("created_at") or updated,
+            pinned=bool(data.get("pinned", False)),
         )

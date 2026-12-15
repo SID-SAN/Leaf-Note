@@ -10,11 +10,12 @@ class Editor:
     body_field: ft.TextField
     back_button: ft.IconButton
     delete_button: ft.IconButton
+    pin_button: ft.IconButton
     reading_box: ft.Container
     status_label: ft.Text
 
 
-def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
+def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin) -> Editor:
     title_field = ft.TextField(
         hint_text="Title",
         border=ft.NoInputBorder(),
@@ -34,6 +35,11 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
         visible=False,
         on_click=on_back,
     )
+    pin_button = ft.IconButton(
+        icon=ft.Icons.PUSH_PIN_OUTLINED,
+        tooltip="Pin note",
+        on_click=on_pin,
+    )
     delete_button = ft.IconButton(
         icon=ft.Icons.DELETE_OUTLINE,
         tooltip="Delete note",
@@ -51,7 +57,7 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
         content=ft.Column(
             expand=True,
             controls=[
-                ft.Row(controls=[back_button, title_field, delete_button]),
+                ft.Row(controls=[back_button, title_field, pin_button, delete_button]),
                 body_field,
                 status_label,
             ],
@@ -66,4 +72,13 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete) -> Editor:
             controls=[reading_box],
         ),
     )
-    return Editor(container, title_field, body_field, back_button, delete_button, reading_box, status_label)
+    return Editor(
+        container=container,
+        title_field=title_field,
+        body_field=body_field,
+        back_button=back_button,
+        delete_button=delete_button,
+        pin_button=pin_button,
+        status_label=status_label,
+        reading_box=reading_box,
+    )

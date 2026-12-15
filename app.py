@@ -88,7 +88,7 @@ class LeafNoteApp:
             on_title_change=self.on_title_change,
             on_body_change=self.on_body_change,
             on_back=self.go_back,
-            on_delete=self.confirm_delete,
+            on_delete=self.confirm_delete, on_pin=self.toggle_pin,
         )
 
         # A service: it registers itself with the page, but we must keep a reference.
@@ -125,6 +125,7 @@ class LeafNoteApp:
         self.body_field = editor.body_field
         self.back_button = editor.back_button
         self.delete_button = editor.delete_button
+        self.pin_button = editor.pin_button
         self.reading_box = editor.reading_box
         self.apply_typography()
 
@@ -183,6 +184,7 @@ class LeafNoteApp:
 
     def show_status(self):
         """Update the footer. Main thread only."""
+        self._sync_pin_button()
         label = self.status_label
         label.value = self._status_text()
         if label.page:
@@ -204,7 +206,8 @@ class LeafNoteApp:
 
     # ---------- state ----------
     def _ordered(self) -> list[Note]:
-        return sorted(self.notes, key=lambda n: n.updated_at, reverse=True)
+        newest_first = sorted(self.notes, key=lambda n: n.updated_at, reverse=True)
+        return sorted(newest_first, key=lambda n: not n.pinned)  # pinned first, stable
 
     def _visible(self) -> list[Note]:
         q = self.query.strip().lower()
@@ -393,6 +396,27 @@ class LeafNoteApp:
         self.current.touch()
         self.schedule_save()
         self.refresh_list()
+
+    def toggle_pin(self, e=None):
+        note = self.current
+        if note is None:
+            return
+        note.pinned = not note.pinned   # pinning is not an edit: updated_at stays
+        self.schedule_save()
+        self.refresh_list()
+        self.show_status()
+
+    def _sync_pin_button(self):
+        button = self.pin_button
+        pinned = self.current is not None and self.current.pinned
+        icon = ft.Icons.PUSH_PIN if pinned else ft.Icons.PUSH_PIN_OUTLINED
+        tooltip = "Unpin note" if pinned else "Pin note"
+        disabled = self.current is None
+        if (button.icon, button.tooltip, button.disabled) == (icon, tooltip, disabled):
+            return
+        button.icon, button.tooltip, button.disabled = icon, tooltip, disabled
+        if button.page:
+            button.update()
 
     def _autotitle(self, note: Note | None):
         """If enabled, give an untitled note a title taken from its first line."""
