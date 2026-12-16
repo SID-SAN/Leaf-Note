@@ -53,6 +53,13 @@ def _optional_number(value, low=-20000, high=20000):
     except (TypeError, ValueError):
         return None
 
+SORT_OPTIONS = {
+    "modified": "Last edited",
+    "created": "Date created",
+    "title": "Title (A–Z)",
+}
+
+
 @dataclass
 class Settings:
     version: int = SCHEMA_VERSION
@@ -71,6 +78,7 @@ class Settings:
     window_maximized: bool = False
     last_note_id: str = ""
     auto_title: bool = True
+    sort_by: str = "modified"       # key of SORT_OPTIONS
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "Settings":
@@ -120,6 +128,7 @@ class Settings:
             window_maximized=bool(data.get("window_maximized", False)),
             last_note_id=str(data.get("last_note_id") or ""),
             auto_title=bool(data.get("auto_title", True)),
+            sort_by=data.get("sort_by") if data.get("sort_by") in SORT_OPTIONS else "modified",
         )
 
     def to_dict(self) -> dict:

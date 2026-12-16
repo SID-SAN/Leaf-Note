@@ -114,6 +114,7 @@ def merge_notes(current: list[Note], incoming: list[Note]) -> tuple[int, int, in
             existing.title = note.title
             existing.content = note.content
             existing.updated_at = note.updated_at
+            existing.pinned = note.pinned
             updated += 1
         else:
             skipped += 1

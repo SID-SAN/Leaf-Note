@@ -9,9 +9,10 @@ class Sidebar:
     search: ft.TextField
     notes_list: ft.ListView
     theme_button: ft.IconButton
+    sort_button: ft.PopupMenuButton
 
 
-def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings) -> Sidebar:
+def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort, sort_options, sort_value) -> Sidebar:
     search = ft.TextField(
         hint_text="Search notes",
         prefix_icon=ft.Icons.SEARCH,
@@ -26,6 +27,21 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings) -> Sideb
         tooltip="Settings",
         on_click=on_open_settings,
     )
+
+    sort_button = ft.PopupMenuButton(
+        icon=ft.Icons.SORT,
+        tooltip="Sort notes",
+        items=[
+            ft.PopupMenuItem(
+                content=label,
+                checked=(key == sort_value),
+                data=key,
+                on_click=lambda e, k=key: on_sort(k),
+            )
+            for key, label in sort_options.items()
+        ],
+    )
+    search.expand = True
 
     container = ft.Container(
         width=300,
@@ -42,13 +58,13 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings) -> Sideb
                         settings_button,
                     ]
                 ),
-                search,
+                ft.Row(spacing=4, controls=[search, sort_button]),
                 new_button,
                 notes_list,
             ],
         ),
     )
-    return Sidebar(container, search, notes_list, theme_button)
+    return Sidebar(container, search, notes_list, theme_button, sort_button=sort_button)
 
 def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
     lines = [ln.strip() for ln in note.content.splitlines() if ln.strip()]

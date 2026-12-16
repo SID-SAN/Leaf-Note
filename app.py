@@ -4,6 +4,7 @@ from models import Note, derive_title
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar
 from ui.settings_view import build_settings_view
+from settings import SORT_OPTIONS
 from settings import COLOR_THEMES, FONT_FAMILIES, THEME_MODES, Settings, font_args
 from pathlib import Path
 from transfer import EXPORT_FORMATS, IMPORT_EXTENSIONS, export_notes, import_files, merge_notes, safe_filename
@@ -82,7 +83,7 @@ class LeafNoteApp:
             on_search=self.on_search_change,
             on_new=self.new_note,
             on_toggle_theme=self.toggle_theme,
-            on_open_settings=self.open_settings,
+            on_open_settings=self.open_settings, on_sort=self.set_sort, sort_options=SORT_OPTIONS, sort_value=self.settings.sort_by,
         )
         editor = build_editor(
             on_title_change=self.on_title_change,
@@ -118,6 +119,7 @@ class LeafNoteApp:
         self.search = sidebar.search
         self.notes_list = sidebar.notes_list
         self.theme_button = sidebar.theme_button
+        self.sort_button = sidebar.sort_button
 
         self.editor = editor.container
         self.status_label = editor.status_label
@@ -206,8 +208,17 @@ class LeafNoteApp:
 
     # ---------- state ----------
     def _ordered(self) -> list[Note]:
-        newest_first = sorted(self.notes, key=lambda n: n.updated_at, reverse=True)
-        return sorted(newest_first, key=lambda n: not n.pinned)  # pinned first, stable
+        key = self.settings.sort_by
+        if key == "title":
+            def title_key(n: Note):
+                name = n.title.strip() or derive_title(n.content)
+                return (not name, name.casefold())   # untitled notes last
+            notes = sorted(self.notes, key=title_key)
+        elif key == "created":
+            notes = sorted(self.notes, key=lambda n: n.created_at, reverse=True)
+        else:
+            notes = sorted(self.notes, key=lambda n: n.updated_at, reverse=True)
+        return sorted(notes, key=lambda n: not n.pinned)  # pinned first, stable
 
     def _visible(self) -> list[Note]:
         q = self.query.strip().lower()
@@ -395,6 +406,17 @@ class LeafNoteApp:
     def _touch(self):
         self.current.touch()
         self.schedule_save()
+        self.refresh_list()
+
+    def set_sort(self, key: str):
+        if key not in SORT_OPTIONS:
+            return
+        self.settings.sort_by = key
+        save_settings(self.settings.to_dict())
+        for item in self.sort_button.items:
+            item.checked = item.data == key
+        if self.sort_button.page:
+            self.sort_button.update()
         self.refresh_list()
 
     def toggle_pin(self, e=None):
