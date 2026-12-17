@@ -111,7 +111,7 @@ def build_settings_view(
     on_open_backups,
     on_export,
     on_import,
-    on_auto_title,
+    on_auto_title, on_confirm_delete,
 ) -> SettingsView:
     close_button = ft.IconButton(
         icon=ft.Icons.ARROW_BACK,
@@ -247,6 +247,11 @@ def build_settings_view(
                     label="Fill empty titles from the first line",
                     value=settings.auto_title,
                     on_change=on_auto_title,
+                ),
+                ft.Switch(
+                    label="Ask before deleting a note (otherwise Undo is offered)",
+                    value=settings.confirm_before_delete,
+                    on_change=on_confirm_delete,
                 ),
                 _section(
                     "Data",

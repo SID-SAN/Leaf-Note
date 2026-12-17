@@ -109,7 +109,7 @@ class LeafNoteApp:
             on_open_backups=self.open_backups_folder,
             on_export=self.open_export_dialog,
             on_import=self.on_import,
-            on_auto_title=self.on_auto_title_change,
+            on_auto_title=self.on_auto_title_change, on_confirm_delete=self.on_confirm_delete_change,
         )
         self.settings_ui = settings_view
         self.settings_view = settings_view.container
@@ -332,6 +332,9 @@ class LeafNoteApp:
     def confirm_delete(self, e=None):
         if self.current is None:
             return
+        if not self.settings.confirm_before_delete:
+            self.delete_note(self.current)
+            return
         note = self.current  # the note this dialog is about
         name = note.title or "Untitled"
 
@@ -356,6 +359,39 @@ class LeafNoteApp:
         )
 
     def delete_note(self, note: Note):
+        self._delete_note_impl(note)
+        self._offer_undo(note)
+
+    def _offer_undo(self, note: Note):
+        name = note.title.strip() or derive_title(note.content) or "Untitled"
+        if len(name) > 40:
+            name = name[:40].rstrip() + "…"
+        self.page.show_dialog(
+            ft.SnackBar(
+                content=ft.Text(f'Deleted "{name}"'),
+                action=ft.SnackBarAction(label="Undo", on_click=lambda e: self.restore_note(note)),
+                duration=ft.Duration(milliseconds=8000),
+                show_close_icon=True,
+            )
+        )
+
+    def restore_note(self, note: Note):
+        if any(n.id == note.id for n in self.notes):
+            return  # already back (e.g. Undo pressed twice)
+        self.notes.append(note)
+        self.save_now()
+        self.search.value = ""
+        self.query = ""
+        self.select_note(note)
+        self.show_editor = True
+        self.settings_open = False
+        self.apply_layout()
+
+    def on_confirm_delete_change(self, e):
+        self.settings.confirm_before_delete = bool(e.control.value)
+        save_settings(self.settings.to_dict())
+
+    def _delete_note_impl(self, note: Note):
         self.save_now()                 # make sure the file on disk is current
         backup_notes(force=True)        # keep a copy from before the deletion
         self.refresh_storage_info()
