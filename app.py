@@ -19,6 +19,8 @@ from paths import (
     open_folder,
     use_notes_dir,
 )
+from storage import notes_file
+from welcome import welcome_note
 from storage import (
     NOTES_FILENAME,
     count_notes,
@@ -47,7 +49,11 @@ class LeafNoteApp:
         self.settings = Settings.from_dict(load_settings())
         self.restore_window()
         self.storage_notice = use_notes_dir(self.settings.data_dir)
+        first_run = not notes_file().exists()
         self.notes: list[Note] = load_notes()
+        if first_run and not self.notes:
+            self.notes.append(welcome_note())
+            save_notes(self.notes)
         backup_notes()  # safety copy of the notes as they were when the app opened
         self.current: Note | None = None
         self.query = ""     
@@ -67,6 +73,7 @@ class LeafNoteApp:
         page.window.prevent_close = True
         page.window.on_event = self.on_window_event
         page.on_resize = self.on_resize
+        page.on_keyboard_event = self.on_keyboard
 
         self._build_ui()
         self.refresh_list()
@@ -122,6 +129,28 @@ class LeafNoteApp:
         self.sort_button = sidebar.sort_button
 
         self.editor = editor.container
+        # Empty state: replaces the editor contents while no note is open.
+        self.empty_title = ft.Text("", size=20, weight=ft.FontWeight.W_500)
+        self.empty_hint = ft.Text("", color=ft.Colors.ON_SURFACE_VARIANT, text_align=ft.TextAlign.CENTER)
+        self.empty_panel = ft.Container(
+            expand=True,
+            visible=False,
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                tight=True,
+                spacing=12,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(ft.Icons.EDIT_NOTE, size=64, color=ft.Colors.OUTLINE),
+                    self.empty_title,
+                    self.empty_hint,
+                    ft.Button("New note", icon=ft.Icons.ADD, on_click=self.new_note),
+                ],
+            ),
+        )
+        self.editor_inner = self.editor.content
+        self.editor.content = ft.Column(expand=True, spacing=0, controls=[self.editor_inner, self.empty_panel])
+        self._empty_key = None
         self.status_label = editor.status_label
         self.title_field = editor.title_field
         self.body_field = editor.body_field
@@ -187,6 +216,7 @@ class LeafNoteApp:
     def show_status(self):
         """Update the footer. Main thread only."""
         self._sync_pin_button()
+        self._sync_empty_state()
         label = self.status_label
         label.value = self._status_text()
         if label.page:
@@ -290,8 +320,34 @@ class LeafNoteApp:
         self.page.update()
 
     def on_resize(self, e: ft.PageResizeEvent):
-        if (e.width < NARROW_BREAKPOINT) != self.narrow:
+        now_narrow = e.width < NARROW_BREAKPOINT
+        first = not getattr(self, "_seen_resize", False)
+        self._seen_resize = True   # the very first event is just the app starting up
+        if now_narrow != self.narrow:
+            if now_narrow and not first and self.current is not None and not self.settings_open:
+                self.show_editor = True  # stay in the note you were writing
             self.apply_layout()
+
+    async def on_keyboard(self, e: ft.KeyboardEvent):
+        if not (e.ctrl or e.meta) or e.alt:
+            if e.key == "Escape" and self.settings_open:
+                self.close_settings()
+            return
+        key = e.key.upper()
+        if key == "N":
+            self.new_note()
+            await self.title_field.focus()
+        elif key == "F":
+            if self.settings_open:
+                self.close_settings()
+            if self.narrow and self.show_editor:
+                self.go_back()
+            await self.search.focus()
+        elif key == ",":
+            if self.settings_open:
+                self.close_settings()
+            else:
+                self.open_settings()
 
     # ---------- handlers ----------
     def open_settings(self, e=None):
@@ -454,6 +510,28 @@ class LeafNoteApp:
         if self.sort_button.page:
             self.sort_button.update()
         self.refresh_list()
+
+    def _sync_empty_state(self):
+        empty = self.current is None
+        has_notes = bool(self.notes)
+        key = (empty, has_notes)
+        if key == self._empty_key:
+            return
+        self._empty_key = key
+        self.editor_inner.visible = not empty
+        self.empty_panel.visible = empty
+        if has_notes:
+            self.empty_title.value = "No note open"
+            self.empty_hint.value = "Pick a note from the list, or start a new one."
+        else:
+            self.empty_title.value = "No notes yet"
+            self.empty_hint.value = "Create your first note to get started."
+        try:
+            attached = self.editor.page is not None
+        except RuntimeError:   # not on the page yet (still starting up)
+            attached = False
+        if attached:
+            self.editor.update()
 
     def toggle_pin(self, e=None):
         note = self.current
