@@ -65,6 +65,7 @@ class LeafNoteApp:
         self._save_lock = threading.Lock()
         self._dirty = False
         self._save_failed = False
+        self.preview_mode = False        # Markdown preview instead of the editor
 
         page.theme_mode = FLET_THEME_MODES[self.settings.theme_mode]
         self.apply_theme()
@@ -96,7 +97,7 @@ class LeafNoteApp:
             on_title_change=self.on_title_change,
             on_body_change=self.on_body_change,
             on_back=self.go_back,
-            on_delete=self.confirm_delete, on_pin=self.toggle_pin,
+            on_delete=self.confirm_delete, on_pin=self.toggle_pin, on_preview=self.toggle_preview,
         )
 
         # A service: it registers itself with the page, but we must keep a reference.
@@ -158,6 +159,9 @@ class LeafNoteApp:
         self.delete_button = editor.delete_button
         self.pin_button = editor.pin_button
         self.reading_box = editor.reading_box
+        self.preview_button = editor.preview_button
+        self.preview_box = editor.preview_box
+        self.preview_md = editor.preview_md
         self.apply_typography()
 
         self.divider = ft.VerticalDivider(width=1)
@@ -217,6 +221,7 @@ class LeafNoteApp:
         """Update the footer. Main thread only."""
         self._sync_pin_button()
         self._sync_empty_state()
+        self._sync_preview()
         label = self.status_label
         label.value = self._status_text()
         if label.page:
@@ -343,6 +348,9 @@ class LeafNoteApp:
             if self.narrow and self.show_editor:
                 self.go_back()
             await self.search.focus()
+        elif key == "E":
+            if not self.settings_open:
+                self.toggle_preview()
         elif key == ",":
             if self.settings_open:
                 self.close_settings()
@@ -375,6 +383,7 @@ class LeafNoteApp:
         self.refresh_list()
 
     def new_note(self, e=None):
+        self.preview_mode = False   # a new note is for typing
         self.search.value = ""
         self.query = ""
         note = Note()
@@ -532,6 +541,37 @@ class LeafNoteApp:
             attached = False
         if attached:
             self.editor.update()
+
+    def toggle_preview(self, e=None):
+        if self.current is None:
+            return
+        self.preview_mode = not self.preview_mode
+        self.show_status()
+
+    def _sync_preview(self):
+        on = self.preview_mode and self.current is not None
+        icon = ft.Icons.EDIT_OUTLINED if on else ft.Icons.VISIBILITY_OUTLINED
+        tooltip = "Back to editing (Ctrl+E)" if on else "Preview (Ctrl+E)"
+        disabled = self.current is None
+        text = ""
+        if on:
+            text = self.current.content if self.current.content.strip() else "*Nothing to preview yet.*"
+        key = (on, icon, tooltip, disabled, text)
+        if key == getattr(self, "_preview_key", None):
+            return
+        self._preview_key = key
+        self.body_field.visible = not on
+        self.preview_box.visible = on
+        self.preview_md.value = text
+        self.preview_button.icon = icon
+        self.preview_button.tooltip = tooltip
+        self.preview_button.disabled = disabled
+        try:
+            attached = self.reading_box.page is not None
+        except RuntimeError:   # not on the page yet (still starting up)
+            attached = False
+        if attached:
+            self.reading_box.update()
 
     def toggle_pin(self, e=None):
         note = self.current
@@ -859,6 +899,54 @@ class LeafNoteApp:
             size=s.editor_font_size, height=s.line_height, **args
         )
         self.reading_box.max_width = s.reading_width if s.reading_width > 0 else FILL_WIDTH
+        # Explicit theme colours: without them the preview text is not tied to the
+        # light/dark theme. Colour names resolve at draw time, so a theme switch
+        # needs no reapply.
+        ink = ft.Colors.ON_SURFACE
+        size, line = s.editor_font_size, s.line_height
+
+        def style(scale=1.0, weight=None, **extra):
+            return ft.TextStyle(
+                size=round(size * scale), height=line if scale == 1.0 else 1.3,
+                weight=weight, color=ink, **args, **extra,
+            )
+
+        mono = ft.TextStyle(
+            size=round(size * 0.9), color=ink,
+            font_family="Consolas",
+            font_family_fallback=["Menlo", "Monaco", "Courier New", "monospace"],
+        )
+        box = ft.BoxDecoration(
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            border_radius=ft.BorderRadius.all(6),
+        )
+        self.preview_md.md_style_sheet = ft.MarkdownStyleSheet(
+            p_text_style=style(),
+            list_bullet_text_style=style(),
+            checkbox_text_style=style(),
+            blockquote_text_style=style(),
+            em_text_style=style(italic=True),
+            strong_text_style=style(weight=ft.FontWeight.W_700),
+            del_text_style=style(decoration=ft.TextDecoration.LINE_THROUGH),
+            a_text_style=ft.TextStyle(
+                size=size, height=line, color=ft.Colors.PRIMARY,
+                decoration=ft.TextDecoration.UNDERLINE, **args,
+            ),
+            h1_text_style=style(1.8, ft.FontWeight.W_700),
+            h2_text_style=style(1.5, ft.FontWeight.W_700),
+            h3_text_style=style(1.25, ft.FontWeight.W_600),
+            h4_text_style=style(1.1, ft.FontWeight.W_600),
+            h5_text_style=style(1.0, ft.FontWeight.W_600),
+            h6_text_style=style(1.0, ft.FontWeight.W_600),
+            code_text_style=mono,
+            codeblock_decoration=box,
+            blockquote_decoration=ft.BoxDecoration(
+                bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+                border_radius=ft.BorderRadius.all(4),
+            ),
+            table_head_text_style=style(weight=ft.FontWeight.W_700),
+            table_body_text_style=style(),
+        )
 
     def on_typography_change(self, e):
         """Live preview while a slider is being dragged."""

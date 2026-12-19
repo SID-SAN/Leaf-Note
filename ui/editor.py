@@ -13,9 +13,12 @@ class Editor:
     pin_button: ft.IconButton
     reading_box: ft.Container
     status_label: ft.Text
+    preview_button: ft.IconButton
+    preview_box: ft.Column
+    preview_md: ft.Markdown
 
 
-def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin) -> Editor:
+def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on_preview) -> Editor:
     title_field = ft.TextField(
         hint_text="Title",
         border=ft.NoInputBorder(),
@@ -46,6 +49,24 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin) ->
         on_click=on_delete,
     )
 
+    preview_button = ft.IconButton(
+        icon=ft.Icons.VISIBILITY_OUTLINED,
+        tooltip="Preview (Ctrl+E)",
+        on_click=on_preview,
+    )
+    preview_md = ft.Markdown(
+        value="",
+        selectable=True,
+        auto_follow_links=True,
+        extension_set=ft.MarkdownExtensionSet.GITHUB_FLAVORED,
+    )
+    preview_box = ft.Column(
+        expand=True,
+        scroll=ft.ScrollMode.AUTO,
+        visible=False,
+        controls=[preview_md],
+    )
+
     status_label = ft.Text(
         "",
         size=12,
@@ -57,8 +78,9 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin) ->
         content=ft.Column(
             expand=True,
             controls=[
-                ft.Row(controls=[back_button, title_field, pin_button, delete_button]),
+                ft.Row(controls=[back_button, title_field, preview_button, pin_button, delete_button]),
                 body_field,
+                preview_box,
                 status_label,
             ],
         ),
@@ -80,5 +102,5 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin) ->
         delete_button=delete_button,
         pin_button=pin_button,
         status_label=status_label,
-        reading_box=reading_box,
+        reading_box=reading_box, preview_button=preview_button, preview_box=preview_box, preview_md=preview_md,
     )
