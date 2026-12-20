@@ -1,3 +1,4 @@
+import asyncio
 import threading
 import flet as ft
 from models import Note, derive_title
@@ -10,6 +11,7 @@ from pathlib import Path
 from transfer import EXPORT_FORMATS, IMPORT_EXTENSIONS, export_notes, import_files, merge_notes, safe_filename
 from winstate import get_window_bounds, position_is_visible
 from timeago import format_date
+from formatting import apply_format, index_to_utf16, utf16_to_index
 
 from paths import (
     IS_MOBILE,
@@ -65,6 +67,8 @@ class LeafNoteApp:
         self._save_lock = threading.Lock()
         self._dirty = False
         self._save_failed = False
+        self._body_sel = None            # last known selection in the note body
+        self._body_focused = False
         self.preview_mode = False        # Markdown preview instead of the editor
 
         page.theme_mode = FLET_THEME_MODES[self.settings.theme_mode]
@@ -155,6 +159,9 @@ class LeafNoteApp:
         self.status_label = editor.status_label
         self.title_field = editor.title_field
         self.body_field = editor.body_field
+        self.body_field.on_selection_change = self.on_body_selection
+        self.body_field.on_focus = self.on_body_focus
+        self.body_field.on_blur = self.on_body_blur
         self.back_button = editor.back_button
         self.delete_button = editor.delete_button
         self.pin_button = editor.pin_button
@@ -351,6 +358,8 @@ class LeafNoteApp:
         elif key == "E":
             if not self.settings_open:
                 self.toggle_preview()
+        elif key in ("B", "I", "K"):
+            await self.format_selection(key)
         elif key == ",":
             if self.settings_open:
                 self.close_settings()
@@ -572,6 +581,53 @@ class LeafNoteApp:
             attached = False
         if attached:
             self.reading_box.update()
+
+    def on_body_selection(self, e):
+        self._body_sel = e.selection
+
+    def on_body_focus(self, e):
+        self._body_focused = True
+
+    def on_body_blur(self, e):
+        self._body_focused = False
+
+    async def format_selection(self, key: str):
+        """Ctrl+B / Ctrl+I / Ctrl+K on the text selected in the note body."""
+        if (
+            self.current is None
+            or self.settings_open
+            or getattr(self, "preview_mode", False)
+            or not self._body_focused
+            or self._body_sel is None
+        ):
+            return
+        text = self.body_field.value or ""
+        sel = self._body_sel
+        new_text, a, b = apply_format(
+            key, text, utf16_to_index(text, sel.start), utf16_to_index(text, sel.end)
+        )
+        if new_text == text:
+            return
+        self.body_field.value = new_text
+        self.current.content = new_text
+        self._touch()
+        self.show_status()
+        self.body_field.update()
+        await self.body_field.focus()
+        want = (index_to_utf16(new_text, a), index_to_utf16(new_text, b))
+        # The field can move the caret to the end of the text just after we change
+        # its value. So set the selection, wait, check where the caret really is
+        # (the field reports it back), and set it again if it was moved.
+        for attempt in range(4):
+            if attempt:  # force a change, so the same selection is sent again
+                self.body_field.selection = ft.TextSelection(base_offset=0, extent_offset=0)
+                self.body_field.update()
+            self.body_field.selection = ft.TextSelection(base_offset=want[0], extent_offset=want[1])
+            self.body_field.update()
+            await asyncio.sleep(0.12)
+            got = self._body_sel
+            if got is not None and (got.start, got.end) == want:
+                break
 
     def toggle_pin(self, e=None):
         note = self.current
