@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from timeago import relative_time
 import flet as ft
-from models import Note, derive_title
+from models import Note, derive_title, strip_markdown
 
 @dataclass
 class Sidebar:
@@ -67,7 +67,7 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort,
     return Sidebar(container, search, notes_list, theme_button, sort_button=sort_button)
 
 def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
-    lines = [ln.strip() for ln in note.content.splitlines() if ln.strip()]
+    lines = [t for t in (strip_markdown(ln) for ln in note.content.splitlines()) if t]
     title = note.title.strip() or derive_title(note.content) or "Untitled"
     if note.title.strip():
         preview = lines[0] if lines else "Empty note"
