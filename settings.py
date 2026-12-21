@@ -80,6 +80,7 @@ class Settings:
     auto_title: bool = True
     sort_by: str = "modified"       # key of SORT_OPTIONS
     confirm_before_delete: bool = False   # False: delete at once, with Undo
+    start_in_preview: bool = False        # open notes rendered (Markdown preview)
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "Settings":
@@ -131,6 +132,7 @@ class Settings:
             auto_title=bool(data.get("auto_title", True)),
             sort_by=data.get("sort_by") if data.get("sort_by") in SORT_OPTIONS else "modified",
             confirm_before_delete=bool(data.get("confirm_before_delete", False)),
+            start_in_preview=bool(data.get("start_in_preview", False)),
         )
 
     def to_dict(self) -> dict:

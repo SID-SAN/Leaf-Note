@@ -111,7 +111,7 @@ def build_settings_view(
     on_open_backups,
     on_export,
     on_import,
-    on_auto_title, on_confirm_delete,
+    on_auto_title, on_confirm_delete, on_start_in_preview,
 ) -> SettingsView:
     close_button = ft.IconButton(
         icon=ft.Icons.ARROW_BACK,
@@ -252,6 +252,11 @@ def build_settings_view(
                     label="Ask before deleting a note (otherwise Undo is offered)",
                     value=settings.confirm_before_delete,
                     on_change=on_confirm_delete,
+                ),
+                ft.Switch(
+                    label="Open notes in Preview (rendered Markdown)",
+                    value=settings.start_in_preview,
+                    on_change=on_start_in_preview,
                 ),
                 _section(
                     "Data",

@@ -128,6 +128,7 @@ class LeafNoteApp:
             on_export=self.open_export_dialog,
             on_import=self.on_import,
             on_auto_title=self.on_auto_title_change, on_confirm_delete=self.on_confirm_delete_change,
+            on_start_in_preview=self.on_start_in_preview_change,
         )
         self.settings_ui = settings_view
         self.settings_view = settings_view.container
@@ -305,6 +306,8 @@ class LeafNoteApp:
         self._autotitle(self.current)
         self.flush()  # don't leave edits to the previous note unsaved
         self.current = note
+        # empty notes (e.g. a brand-new one) always open for typing
+        self.preview_mode = bool(self.settings.start_in_preview and (note.content or "").strip())
         self.title_field.value = note.title
         self.body_field.value = note.content
         self.title_field.disabled = False
@@ -468,6 +471,10 @@ class LeafNoteApp:
         self.show_editor = True
         self.settings_open = False
         self.apply_layout()
+
+    def on_start_in_preview_change(self, e):
+        self.settings.start_in_preview = bool(e.control.value)
+        save_settings(self.settings.to_dict())
 
     def on_confirm_delete_change(self, e):
         self.settings.confirm_before_delete = bool(e.control.value)
