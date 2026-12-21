@@ -11,7 +11,13 @@ from pathlib import Path
 from transfer import EXPORT_FORMATS, IMPORT_EXTENSIONS, export_notes, import_files, merge_notes, safe_filename
 from winstate import get_window_bounds, position_is_visible
 from timeago import format_date
-from formatting import apply_format, index_to_utf16, utf16_to_index
+from formatting import (
+    apply_format,
+    continue_checklist,
+    cycle_checklist,
+    index_to_utf16,
+    utf16_to_index,
+)
 
 from paths import (
     IS_MOBILE,
@@ -360,6 +366,8 @@ class LeafNoteApp:
                 self.toggle_preview()
         elif key in ("B", "I", "K"):
             await self.format_selection(key)
+        elif key == "L":
+            await self.toggle_checklist()
         elif key == ",":
             if self.settings_open:
                 self.close_settings()
@@ -509,6 +517,16 @@ class LeafNoteApp:
     def on_body_change(self, e):
         if self.current is None:
             return
+        prev = self.current.content or ""
+        value = e.control.value or ""
+        try:
+            cont = continue_checklist(prev, value)
+        except Exception:
+            cont = None
+        if cont is not None:
+            self.current.content = value
+            self.page.run_task(self._apply_body_edit, cont[0], cont[1], cont[1])
+            return
         self.current.content = e.control.value
         self._touch()
         self.show_status()
@@ -628,6 +646,42 @@ class LeafNoteApp:
             got = self._body_sel
             if got is not None and (got.start, got.end) == want:
                 break
+
+    async def _apply_body_edit(self, new_text: str, a: int, b: int):
+        """Put new_text in the body and place the selection a..b (code point indexes)."""
+        self.body_field.value = new_text
+        self.current.content = new_text
+        self._touch()
+        self.show_status()
+        self.body_field.update()
+        await self.body_field.focus()
+        want = (index_to_utf16(new_text, a), index_to_utf16(new_text, b))
+        for attempt in range(4):
+            if attempt:
+                self.body_field.selection = ft.TextSelection(base_offset=0, extent_offset=0)
+                self.body_field.update()
+            self.body_field.selection = ft.TextSelection(base_offset=want[0], extent_offset=want[1])
+            self.body_field.update()
+            await asyncio.sleep(0.12)
+            got = self._body_sel
+            if got is not None and (got.start, got.end) == want:
+                break
+
+    async def toggle_checklist(self):
+        """Ctrl+L: cycle the current line plain -> [ ] -> [x] -> plain."""
+        if (
+            self.current is None
+            or self.settings_open
+            or getattr(self, "preview_mode", False)
+            or not self._body_focused
+            or self._body_sel is None
+        ):
+            return
+        text = self.body_field.value or ""
+        pos = utf16_to_index(text, self._body_sel.end)
+        new_text, new_pos = cycle_checklist(text, pos)
+        if new_text != text:
+            await self._apply_body_edit(new_text, new_pos, new_pos)
 
     def toggle_pin(self, e=None):
         note = self.current

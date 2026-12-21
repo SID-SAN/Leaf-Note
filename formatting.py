@@ -82,3 +82,74 @@ def apply_format(key: str, text: str, start: int, end: int):
     if key == "K":
         return make_link(text, start, end)
     return text, start, end
+
+
+# ---------- checklists ----------
+import re as _re
+
+_CHECK_RE = _re.compile(r"^([ \t]*)([-*+]) \[([ xX])\] ?(.*)$")
+_BULLET_RE = _re.compile(r"^([ \t]*)([-*+]) (.*)$")
+
+
+def _line_bounds(text: str, pos: int):
+    pos = max(0, min(pos, len(text)))
+    start = text.rfind("\n", 0, pos) + 1
+    end = text.find("\n", pos)
+    if end == -1:
+        end = len(text)
+    return start, end
+
+
+def cycle_checklist(text: str, pos: int):
+    """plain/bullet -> unchecked -> checked -> plain. Returns (new_text, new_pos)."""
+    start, end = _line_bounds(text, pos)
+    line = text[start:end]
+    m = _CHECK_RE.match(line)
+    if m:
+        indent, bullet, mark, rest = m.groups()
+        if mark == " ":
+            new = f"{indent}{bullet} [x] {rest}"
+        else:
+            new = f"{indent}{rest}"
+    else:
+        b = _BULLET_RE.match(line)
+        if b:
+            indent, bullet, rest = b.groups()
+            new = f"{indent}{bullet} [ ] {rest}"
+        else:
+            indent = line[: len(line) - len(line.lstrip(" \t"))]
+            new = f"{indent}- [ ] {line[len(indent):]}"
+    delta = len(new) - len(line)
+    new_pos = max(start + min(len(new), len(new) - len(new.lstrip(" \t"))), pos + delta)
+    new_pos = min(new_pos, start + len(new))
+    return text[:start] + new + text[end:], new_pos
+
+
+def continue_checklist(prev: str, new: str):
+    """If `new` is `prev` plus one Enter typed at the end of a checklist item,
+    return (text, caret) with the next item started (or the empty item removed).
+    Otherwise return None."""
+    if len(new) != len(prev) + 1:
+        return None
+    p = 0
+    while p < len(prev) and prev[p] == new[p]:
+        p += 1
+    p = min(p, len(new) - 1)
+    # several newlines in a row make the exact position ambiguous: try each one
+    for q in range(p, -1, -1):
+        if new[q] != "\n" or new[:q] + new[q + 1:] != prev:
+            continue
+        start, end = _line_bounds(prev, q)
+        if q != end:
+            continue
+        m = _CHECK_RE.match(prev[start:end])
+        if m:
+            p = q
+            break
+    else:
+        return None
+    indent, bullet, _mark, rest = m.groups()
+    if rest.strip() == "":   # empty item: remove it and end the list
+        return prev[:start] + prev[end:], start
+    ins = f"{indent}{bullet} [ ] "
+    return new[: p + 1] + ins + new[p + 1:], p + 1 + len(ins)
