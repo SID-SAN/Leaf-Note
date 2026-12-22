@@ -85,6 +85,8 @@ class LeafNoteApp:
         # Intercept window close so pending changes are flushed first.
         self.in_trash = False            # sidebar shows the Trash list
         self.view_archived = False       # sidebar shows the Archive list
+        self.filter_pinned = False       # list filter: pinned notes only
+        self.filter_tag = ""             # list filter: one tag
         page.window.prevent_close = True
         page.window.on_event = self.on_window_event
         page.on_resize = self.on_resize
@@ -156,6 +158,7 @@ class LeafNoteApp:
         self.archive_button_side = sidebar.archive_button
         self.archive_bar = sidebar.archive_bar
         self.archive_title = sidebar.archive_title
+        self.filter_button = sidebar.filter_button
 
         self.editor = editor.container
         # Empty state: replaces the editor contents while no note is open.
@@ -281,6 +284,11 @@ class LeafNoteApp:
     def _ordered(self) -> list[Note]:
         key = self.settings.sort_by
         pool = [n for n in self.notes if n.archived == self.view_archived]
+        if self.filter_pinned:
+            pool = [n for n in pool if n.pinned]
+        if self.filter_tag:
+            want = self.filter_tag.casefold()
+            pool = [n for n in pool if want in (t.casefold() for t in n.tags)]
         if key == "title":
             def title_key(n: Note):
                 name = n.title.strip() or derive_title(n.content)
@@ -332,7 +340,8 @@ class LeafNoteApp:
             ]
         else:
             msg = "No matching notes" if self.query.strip() else (
-                "Archive is empty" if self.view_archived else "No notes yet"
+                "No notes match this filter" if (self.filter_pinned or self.filter_tag)
+                else "Archive is empty" if self.view_archived else "No notes yet"
             )
             self.notes_list.controls = [ft.Text(msg, italic=True)]
         self.notes_list.update()
@@ -450,6 +459,8 @@ class LeafNoteApp:
 
     def new_note(self, e=None):
         self.preview_mode = False   # a new note is for typing
+        self.filter_pinned = False  # make sure the new note is visible
+        self.filter_tag = ""
         if self.in_trash or self.view_archived:
             self.in_trash = False
             self.view_archived = False
@@ -523,6 +534,56 @@ class LeafNoteApp:
         self.show_editor = True
         self.settings_open = False
         self.apply_layout()
+
+    # ---------- filters ----------
+    def set_filter(self, pinned: bool = False, tag: str = ""):
+        """One filter at a time: pinned only, or one tag. No arguments = no filter."""
+        self.filter_pinned = pinned
+        self.filter_tag = tag
+        self.refresh_list()
+
+    def _sync_filter_ui(self):
+        pool = [n for n in self.notes if n.archived == self.view_archived]
+        counts: dict = {}
+        for n in pool:
+            for t in n.tags:
+                counts.setdefault(t.casefold(), [t, 0])[1] += 1
+        if self.filter_tag and self.filter_tag.casefold() not in counts:
+            self.filter_tag = ""       # the last note with that tag lost it
+            self.refresh_list()
+            return
+        tags = sorted(counts.values(), key=lambda x: x[0].casefold())
+        key = (self.in_trash, self.filter_pinned, self.filter_tag.casefold(), tuple((t, c) for t, c in tags))
+        if key == getattr(self, "_filter_key", None):
+            return
+        self._filter_key = key
+        active = self.filter_pinned or bool(self.filter_tag)
+        b = self.filter_button
+        b.visible = not self.in_trash
+        b.icon = ft.Icons.FILTER_ALT if active else ft.Icons.FILTER_LIST
+        b.tooltip = (
+            "Filter: pinned only" if self.filter_pinned
+            else f"Filter: #{self.filter_tag}" if self.filter_tag
+            else "Filter"
+        )
+        items = [
+            ft.PopupMenuItem(content="All notes", checked=not active, on_click=lambda e: self.set_filter()),
+            ft.PopupMenuItem(content="Pinned only", checked=self.filter_pinned,
+                             on_click=lambda e: self.set_filter(pinned=True)),
+        ]
+        for tag, count in tags:
+            items.append(
+                ft.PopupMenuItem(
+                    content=f"#{tag} ({count})",
+                    checked=tag.casefold() == self.filter_tag.casefold(),
+                    on_click=lambda e, t=tag: self.set_filter(tag=t),
+                )
+            )
+        b.items = items
+        try:
+            self.sidebar.update()
+        except RuntimeError:
+            pass   # not on the page yet (app is still starting)
 
     # ---------- tags ----------
     def _sync_tags(self):
@@ -684,6 +745,7 @@ class LeafNoteApp:
 
     def _sync_trash_ui(self):
         self._sync_archive_ui()
+        self._sync_filter_ui()
         key = (self.in_trash, len(self.trash), self.view_archived)
         if key == getattr(self, "_trash_key", None):
             return
