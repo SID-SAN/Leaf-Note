@@ -99,7 +99,8 @@ def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
         # the first line is already used as the title
         preview = lines[1] if len(lines) > 1 else ("" if lines else "Empty note")
     when = relative_time(note.updated_at)
-    subtitle = " · ".join(part for part in (when, preview) if part)
+    tags = " ".join(f"#{t}" for t in note.tags[:3])
+    subtitle = " · ".join(part for part in (when, tags, preview) if part)
     return ft.ListTile(
         leading=ft.Icon(ft.Icons.PUSH_PIN, size=16) if note.pinned else None,
         title=ft.Text(title, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),

@@ -1,7 +1,7 @@
 import asyncio
 import threading
 import flet as ft
-from models import Note, derive_title, now_iso
+from models import Note, clean_tag, derive_title, now_iso
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar, build_trash_tile
 from ui.settings_view import build_settings_view
@@ -116,6 +116,7 @@ class LeafNoteApp:
             on_back=self.go_back,
             on_delete=self.confirm_delete, on_pin=self.toggle_pin, on_preview=self.toggle_preview,
             on_archive=self.toggle_archive,
+            on_tag_add=self.add_tag,
         )
 
         # A service: it registers itself with the page, but we must keep a reference.
@@ -189,6 +190,8 @@ class LeafNoteApp:
         self.delete_button = editor.delete_button
         self.pin_button = editor.pin_button
         self.archive_button = editor.archive_button
+        self.tag_row = editor.tag_row
+        self.tag_field = editor.tag_field
         self.reading_box = editor.reading_box
         self.preview_button = editor.preview_button
         self.preview_box = editor.preview_box
@@ -252,6 +255,7 @@ class LeafNoteApp:
         """Update the footer. Main thread only."""
         self._sync_pin_button()
         self._sync_archive_button()
+        self._sync_tags()
         self._sync_empty_state()
         self._sync_preview()
         label = self.status_label
@@ -293,7 +297,12 @@ class LeafNoteApp:
         notes = self._ordered()
         if not q:
             return notes
-        return [n for n in notes if q in n.title.lower() or q in n.content.lower()]
+        tag_q = q.lstrip("#")
+        return [
+            n for n in notes
+            if q in n.title.lower() or q in n.content.lower()
+            or any(tag_q in t.lower() for t in n.tags)
+        ]
 
     def refresh_list(self):
         if self.in_trash:
@@ -514,6 +523,62 @@ class LeafNoteApp:
         self.show_editor = True
         self.settings_open = False
         self.apply_layout()
+
+    # ---------- tags ----------
+    def _sync_tags(self):
+        note = self.current
+        tags = tuple(note.tags) if note else ()
+        key = (note.id if note else None, tags)
+        if key == getattr(self, "_tags_key", None):
+            return
+        self._tags_key = key
+        self.tag_row.controls = [
+            ft.Chip(
+                label=ft.Text(f"#{t}"),
+                delete_icon_tooltip="Remove tag",
+                on_delete=lambda e, t=t: self.remove_tag(t),
+            )
+            for t in tags
+        ] + [self.tag_field]
+        self.tag_field.value = ""
+        self.tag_field.disabled = note is None
+        self.tag_row.visible = note is not None
+        try:
+            if self.tag_row.page:
+                self.tag_row.update()
+        except RuntimeError:
+            pass   # not on the page yet (app is still starting)
+
+    async def add_tag(self, e=None):
+        note = self.current
+        if note is None:
+            return
+        parts = (self.tag_field.value or "").split(",")
+        have = {t.casefold() for t in note.tags}
+        added = False
+        for part in parts:
+            tag = clean_tag(part)
+            if tag and tag.casefold() not in have:
+                note.tags.append(tag)      # tags are organisation, not an edit:
+                have.add(tag.casefold())   # updated_at stays
+                added = True
+        self.tag_field.value = ""
+        if added:
+            self.schedule_save()
+            self.refresh_list()
+            self._sync_tags()
+        else:
+            self.tag_field.update()
+        await self.tag_field.focus()
+
+    def remove_tag(self, tag: str):
+        note = self.current
+        if note is None or tag not in note.tags:
+            return
+        note.tags = [t for t in note.tags if t != tag]
+        self.schedule_save()
+        self.refresh_list()
+        self._sync_tags()
 
     # ---------- archive ----------
     def toggle_archive(self, e=None):

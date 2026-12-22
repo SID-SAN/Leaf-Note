@@ -107,6 +107,7 @@ def merge_notes(current: list[Note], incoming: list[Note]) -> tuple[int, int, in
     for note in incoming:
         existing = by_id.get(note.id)
         if existing is None:
+            note.deleted_at = ""   # imported notes are never in Trash
             current.append(note)
             by_id[note.id] = note
             added += 1
@@ -115,6 +116,8 @@ def merge_notes(current: list[Note], incoming: list[Note]) -> tuple[int, int, in
             existing.content = note.content
             existing.updated_at = note.updated_at
             existing.pinned = note.pinned
+            existing.tags = list(note.tags)
+            existing.archived = note.archived
             updated += 1
         else:
             skipped += 1

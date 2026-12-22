@@ -44,13 +44,19 @@ def derive_title(content: str, limit: int = 60) -> str:
             return text[:limit].rstrip()
     return ""
 
+def clean_tag(text: str) -> str:
+    """One tag: no leading #, spaces become dashes, at most 30 characters."""
+    tag = "-".join(str(text).strip().lstrip("#").split())
+    return tag[:30]
+
+
 def _clean_tags(value) -> list:
     """A list of unique, non-empty tag strings (anything else is dropped)."""
     if not isinstance(value, list):
         return []
     tags: list = []
     for item in value:
-        tag = str(item).strip().lstrip("#").strip()
+        tag = clean_tag(item)
         if tag and tag.casefold() not in (t.casefold() for t in tags):
             tags.append(tag)
     return tags

@@ -17,10 +17,12 @@ class Editor:
     preview_box: ft.Column
     preview_md: ft.Markdown
     archive_button: ft.IconButton | None = None
+    tag_row: ft.Row | None = None
+    tag_field: ft.TextField | None = None
 
 
 def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on_preview,
-                 on_archive=None) -> Editor:
+                 on_archive=None, on_tag_add=None) -> Editor:
     title_field = ft.TextField(
         hint_text="Title",
         border=ft.NoInputBorder(),
@@ -50,6 +52,15 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on
         tooltip="Archive note",
         on_click=on_archive,
     )
+    tag_field = ft.TextField(
+        hint_text="Add tag",
+        prefix=ft.Text("#"),
+        dense=True,
+        width=150,
+        text_size=13,
+        on_submit=on_tag_add,
+    )
+    tag_row = ft.Row(wrap=True, spacing=6, run_spacing=4, controls=[tag_field])
     delete_button = ft.IconButton(
         icon=ft.Icons.DELETE_OUTLINE,
         tooltip="Delete note",
@@ -86,6 +97,7 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on
             expand=True,
             controls=[
                 ft.Row(controls=[back_button, title_field, preview_button, archive_button, pin_button, delete_button]),
+                tag_row,
                 body_field,
                 preview_box,
                 status_label,
@@ -111,4 +123,6 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on
         status_label=status_label,
         reading_box=reading_box, preview_button=preview_button, preview_box=preview_box, preview_md=preview_md,
         archive_button=archive_button,
+        tag_row=tag_row,
+        tag_field=tag_field,
     )
