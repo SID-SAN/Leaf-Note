@@ -84,6 +84,7 @@ class LeafNoteApp:
 
         # Intercept window close so pending changes are flushed first.
         self.in_trash = False            # sidebar shows the Trash list
+        self.view_archived = False       # sidebar shows the Archive list
         page.window.prevent_close = True
         page.window.on_event = self.on_window_event
         page.on_resize = self.on_resize
@@ -91,9 +92,10 @@ class LeafNoteApp:
 
         self._build_ui()
         self.refresh_list()
-        if self.notes:
-            last = next((n for n in self.notes if n.id == self.settings.last_note_id), None)
-            self.select_note(last or self._ordered()[0])
+        shown = self._ordered()
+        if shown:
+            last = next((n for n in shown if n.id == self.settings.last_note_id), None)
+            self.select_note(last or shown[0])
         else:
             self.show_empty()
         self.apply_layout()
@@ -106,12 +108,14 @@ class LeafNoteApp:
             on_toggle_theme=self.toggle_theme,
             on_open_settings=self.open_settings, on_sort=self.set_sort, sort_options=SORT_OPTIONS, sort_value=self.settings.sort_by,
             on_trash=self.toggle_trash, on_empty_trash=self.empty_trash,
+            on_archive=self.toggle_archive_view,
         )
         editor = build_editor(
             on_title_change=self.on_title_change,
             on_body_change=self.on_body_change,
             on_back=self.go_back,
             on_delete=self.confirm_delete, on_pin=self.toggle_pin, on_preview=self.toggle_preview,
+            on_archive=self.toggle_archive,
         )
 
         # A service: it registers itself with the page, but we must keep a reference.
@@ -148,6 +152,9 @@ class LeafNoteApp:
         self.trash_title = sidebar.trash_title
         self.empty_trash_button = sidebar.empty_trash_button
         self.new_button = sidebar.new_button
+        self.archive_button_side = sidebar.archive_button
+        self.archive_bar = sidebar.archive_bar
+        self.archive_title = sidebar.archive_title
 
         self.editor = editor.container
         # Empty state: replaces the editor contents while no note is open.
@@ -181,6 +188,7 @@ class LeafNoteApp:
         self.back_button = editor.back_button
         self.delete_button = editor.delete_button
         self.pin_button = editor.pin_button
+        self.archive_button = editor.archive_button
         self.reading_box = editor.reading_box
         self.preview_button = editor.preview_button
         self.preview_box = editor.preview_box
@@ -243,6 +251,7 @@ class LeafNoteApp:
     def show_status(self):
         """Update the footer. Main thread only."""
         self._sync_pin_button()
+        self._sync_archive_button()
         self._sync_empty_state()
         self._sync_preview()
         label = self.status_label
@@ -267,15 +276,16 @@ class LeafNoteApp:
     # ---------- state ----------
     def _ordered(self) -> list[Note]:
         key = self.settings.sort_by
+        pool = [n for n in self.notes if n.archived == self.view_archived]
         if key == "title":
             def title_key(n: Note):
                 name = n.title.strip() or derive_title(n.content)
                 return (not name, name.casefold())   # untitled notes last
-            notes = sorted(self.notes, key=title_key)
+            notes = sorted(pool, key=title_key)
         elif key == "created":
-            notes = sorted(self.notes, key=lambda n: n.created_at, reverse=True)
+            notes = sorted(pool, key=lambda n: n.created_at, reverse=True)
         else:
-            notes = sorted(self.notes, key=lambda n: n.updated_at, reverse=True)
+            notes = sorted(pool, key=lambda n: n.updated_at, reverse=True)
         return sorted(notes, key=lambda n: not n.pinned)  # pinned first, stable
 
     def _visible(self) -> list[Note]:
@@ -312,7 +322,9 @@ class LeafNoteApp:
                 for n in visible
             ]
         else:
-            msg = "No matching notes" if self.query.strip() else "No notes yet"
+            msg = "No matching notes" if self.query.strip() else (
+                "Archive is empty" if self.view_archived else "No notes yet"
+            )
             self.notes_list.controls = [ft.Text(msg, italic=True)]
         self.notes_list.update()
         self._sync_trash_ui()
@@ -429,8 +441,9 @@ class LeafNoteApp:
 
     def new_note(self, e=None):
         self.preview_mode = False   # a new note is for typing
-        if self.in_trash:
+        if self.in_trash or self.view_archived:
             self.in_trash = False
+            self.view_archived = False
             self._sync_trash_ui()
         self.search.value = ""
         self.query = ""
@@ -502,9 +515,101 @@ class LeafNoteApp:
         self.settings_open = False
         self.apply_layout()
 
+    # ---------- archive ----------
+    def toggle_archive(self, e=None):
+        """Editor button: archive the open note, or unarchive it."""
+        note = self.current
+        if note is None:
+            return
+        was = note.archived
+        self._set_archived_flag(note, not was)
+        name = self._trash_name(note)
+        text = f'Moved "{name}" out of Archive' if was else f'Archived "{name}"'
+        self.page.show_dialog(
+            ft.SnackBar(
+                content=ft.Text(text),
+                action=ft.SnackBarAction(label="Undo", on_click=lambda e: self._undo_archive(note, was)),
+                duration=ft.Duration(milliseconds=6000),
+                show_close_icon=True,
+            )
+        )
+
+    def _set_archived_flag(self, note: Note, archived: bool):
+        note.archived = archived     # not an edit: updated_at stays
+        self.save_now()
+        if note.archived != self.view_archived:
+            # the note left the list that is being shown: open the next one
+            self.current = None
+            remaining = self._ordered()
+            if remaining:
+                self.select_note(remaining[0])
+            else:
+                self.refresh_list()
+                self.show_empty()
+            self.show_editor = False
+            self.apply_layout()
+        else:
+            self.refresh_list()
+            self.show_status()
+
+    def _undo_archive(self, note: Note, was_archived: bool):
+        if note not in self.notes:
+            return
+        note.archived = was_archived
+        self.save_now()
+        self.in_trash = False
+        self.view_archived = was_archived   # show the list the note is back in
+        self._sync_trash_ui()
+        self.search.value = ""
+        self.query = ""
+        self.select_note(note)
+        self.show_editor = True
+        self.settings_open = False
+        self.apply_layout()
+
+    def toggle_archive_view(self, e=None):
+        """Sidebar button: show the Archive list, or go back to the notes."""
+        self.view_archived = not self.view_archived
+        self.in_trash = False
+        self.search.value = ""
+        self.query = ""
+        if self.narrow and self.show_editor:
+            self.show_editor = False
+            self.apply_layout()
+        self.refresh_list()
+
+    def _sync_archive_button(self):
+        button = self.archive_button
+        archived = self.current is not None and self.current.archived
+        icon = ft.Icons.UNARCHIVE_OUTLINED if archived else ft.Icons.ARCHIVE_OUTLINED
+        tooltip = "Unarchive note" if archived else "Archive note"
+        disabled = self.current is None
+        if (button.icon, button.tooltip, button.disabled) == (icon, tooltip, disabled):
+            return
+        button.icon, button.tooltip, button.disabled = icon, tooltip, disabled
+        if button.page:
+            button.update()
+
+    def _sync_archive_ui(self):
+        n = sum(1 for x in self.notes if x.archived)
+        key = (self.view_archived, n)
+        if key == getattr(self, "_archive_key", None):
+            return
+        self._archive_key = key
+        b = self.archive_button_side
+        b.icon = ft.Icons.ARCHIVE if self.view_archived else ft.Icons.ARCHIVE_OUTLINED
+        b.tooltip = "Back to notes" if self.view_archived else (f"Archive ({n})" if n else "Archive")
+        self.archive_bar.visible = self.view_archived
+        self.archive_title.value = f"Archive ({n})"
+        try:
+            self.sidebar.update()
+        except RuntimeError:
+            pass   # not on the page yet (app is still starting)
+
     # ---------- trash ----------
     def toggle_trash(self, e=None):
         self.in_trash = not self.in_trash
+        self.view_archived = False
         self.search.value = ""
         self.query = ""
         if self.narrow and self.show_editor:
@@ -513,7 +618,8 @@ class LeafNoteApp:
         self.refresh_list()
 
     def _sync_trash_ui(self):
-        key = (self.in_trash, len(self.trash))
+        self._sync_archive_ui()
+        key = (self.in_trash, len(self.trash), self.view_archived)
         if key == getattr(self, "_trash_key", None):
             return
         self._trash_key = key
@@ -524,7 +630,9 @@ class LeafNoteApp:
         self.trash_title.value = f"Trash ({n})"
         self.empty_trash_button.disabled = n == 0
         self.new_button.visible = not self.in_trash
-        self.search.hint_text = "Search trash" if self.in_trash else "Search notes"
+        self.search.hint_text = (
+            "Search trash" if self.in_trash else "Search archive" if self.view_archived else "Search notes"
+        )
         try:
             self.sidebar.update()
         except RuntimeError:
@@ -1058,8 +1166,11 @@ class LeafNoteApp:
         self.query = ""
         self.search.value = ""
         self.refresh_list()
-        if self.notes:
-            self.select_note(self._ordered()[0])
+        self.view_archived = False
+        self.refresh_list()
+        shown = self._ordered()
+        if shown:
+            self.select_note(shown[0])
         else:
             self.show_empty()
         self.page.update()

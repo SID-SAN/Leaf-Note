@@ -16,9 +16,11 @@ class Editor:
     preview_button: ft.IconButton
     preview_box: ft.Column
     preview_md: ft.Markdown
+    archive_button: ft.IconButton | None = None
 
 
-def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on_preview) -> Editor:
+def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on_preview,
+                 on_archive=None) -> Editor:
     title_field = ft.TextField(
         hint_text="Title",
         border=ft.NoInputBorder(),
@@ -42,6 +44,11 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on
         icon=ft.Icons.PUSH_PIN_OUTLINED,
         tooltip="Pin note",
         on_click=on_pin,
+    )
+    archive_button = ft.IconButton(
+        icon=ft.Icons.ARCHIVE_OUTLINED,
+        tooltip="Archive note",
+        on_click=on_archive,
     )
     delete_button = ft.IconButton(
         icon=ft.Icons.DELETE_OUTLINE,
@@ -78,7 +85,7 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on
         content=ft.Column(
             expand=True,
             controls=[
-                ft.Row(controls=[back_button, title_field, preview_button, pin_button, delete_button]),
+                ft.Row(controls=[back_button, title_field, preview_button, archive_button, pin_button, delete_button]),
                 body_field,
                 preview_box,
                 status_label,
@@ -103,4 +110,5 @@ def build_editor(on_title_change, on_body_change, on_back, on_delete, on_pin, on
         pin_button=pin_button,
         status_label=status_label,
         reading_box=reading_box, preview_button=preview_button, preview_box=preview_box, preview_md=preview_md,
+        archive_button=archive_button,
     )

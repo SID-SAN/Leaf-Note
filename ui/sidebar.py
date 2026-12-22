@@ -15,10 +15,13 @@ class Sidebar:
     trash_title: ft.Text | None = None
     empty_trash_button: ft.TextButton | None = None
     new_button: ft.Button | None = None
+    archive_button: ft.IconButton | None = None
+    archive_bar: ft.Row | None = None
+    archive_title: ft.Text | None = None
 
 
 def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort, sort_options, sort_value,
-                  on_trash=None, on_empty_trash=None) -> Sidebar:
+                  on_trash=None, on_empty_trash=None, on_archive=None) -> Sidebar:
     search = ft.TextField(
         hint_text="Search notes",
         prefix_icon=ft.Icons.SEARCH,
@@ -52,6 +55,9 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort,
     trash_title = ft.Text("Trash", weight=ft.FontWeight.W_500, expand=True)
     empty_trash_button = ft.TextButton(content="Empty trash", on_click=on_empty_trash)
     trash_bar = ft.Row(visible=False, controls=[trash_title, empty_trash_button])
+    archive_button = ft.IconButton(icon=ft.Icons.ARCHIVE_OUTLINED, tooltip="Archive", on_click=on_archive)
+    archive_title = ft.Text("Archive", weight=ft.FontWeight.W_500, expand=True)
+    archive_bar = ft.Row(visible=False, controls=[archive_title])
 
     container = ft.Container(
         width=300,
@@ -69,9 +75,10 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort,
                         settings_button,
                     ]
                 ),
-                ft.Row(spacing=4, controls=[search, sort_button]),
+                ft.Row(spacing=4, controls=[search, sort_button, archive_button]),
                 new_button,
                 trash_bar,
+                archive_bar,
                 notes_list,
             ],
         ),
@@ -80,6 +87,7 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort,
         container, search, notes_list, theme_button, sort_button=sort_button,
         trash_button=trash_button, trash_bar=trash_bar, trash_title=trash_title,
         empty_trash_button=empty_trash_button, new_button=new_button,
+        archive_button=archive_button, archive_bar=archive_bar, archive_title=archive_title,
     )
 
 def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
