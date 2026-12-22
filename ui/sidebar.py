@@ -97,7 +97,7 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort,
         filter_button=filter_button,
     )
 
-def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
+def build_note_tile(note: Note, selected: bool, on_click, on_long_press=None, select_mode=False) -> ft.ListTile:
     lines = [t for t in (strip_markdown(ln) for ln in note.content.splitlines()) if t]
     title = note.title.strip() or derive_title(note.content) or "Untitled"
     if note.title.strip():
@@ -109,12 +109,17 @@ def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
     tags = " ".join(f"#{t}" for t in note.tags[:3])
     subtitle = " · ".join(part for part in (when, tags, preview) if part)
     return ft.ListTile(
-        leading=ft.Icon(ft.Icons.PUSH_PIN, size=16) if note.pinned else None,
+        leading=(
+            ft.Icon(ft.Icons.CHECK_BOX if selected else ft.Icons.CHECK_BOX_OUTLINE_BLANK)
+            if select_mode
+            else ft.Icon(ft.Icons.PUSH_PIN, size=16) if note.pinned else None
+        ),
         title=ft.Text(title, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
         subtitle=ft.Text(subtitle, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
         selected=selected,
         dense=True,
         on_click=lambda e, n=note: on_click(n),
+        on_long_press=(lambda e, n=note: on_long_press(n)) if on_long_press else None,
     )
 
 

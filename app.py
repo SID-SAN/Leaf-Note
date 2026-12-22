@@ -87,6 +87,8 @@ class LeafNoteApp:
         self.view_archived = False       # sidebar shows the Archive list
         self.filter_pinned = False       # list filter: pinned notes only
         self.filter_tag = ""             # list filter: one tag
+        self.selecting = False           # multi-select mode in the list
+        self.selected: set = set()       # ids of the selected notes
         page.window.prevent_close = True
         page.window.on_event = self.on_window_event
         page.on_resize = self.on_resize
@@ -159,6 +161,7 @@ class LeafNoteApp:
         self.archive_bar = sidebar.archive_bar
         self.archive_title = sidebar.archive_title
         self.filter_button = sidebar.filter_button
+        self._build_select_bar()
 
         self.editor = editor.container
         # Empty state: replaces the editor contents while no note is open.
@@ -333,8 +336,11 @@ class LeafNoteApp:
             self.notes_list.controls = [
                 build_note_tile(
                     n,
-                    selected=self.current is not None and n.id == self.current.id,
-                    on_click=self.open_note,
+                    selected=(n.id in self.selected) if self.selecting
+                    else (self.current is not None and n.id == self.current.id),
+                    on_click=self.on_tile_click,
+                    on_long_press=self.start_select,
+                    select_mode=self.selecting,
                 )
                 for n in visible
             ]
@@ -408,6 +414,8 @@ class LeafNoteApp:
         if not (e.ctrl or e.meta) or e.alt:
             if e.key == "Escape" and self.settings_open:
                 self.close_settings()
+            elif e.key == "Escape" and self.selecting:
+                self.exit_select()
             return
         key = e.key.upper()
         if key == "N":
@@ -460,6 +468,7 @@ class LeafNoteApp:
     def new_note(self, e=None):
         self.preview_mode = False   # a new note is for typing
         self.filter_pinned = False  # make sure the new note is visible
+        self.selecting, self.selected = False, set()
         self.filter_tag = ""
         if self.in_trash or self.view_archived:
             self.in_trash = False
@@ -535,6 +544,216 @@ class LeafNoteApp:
         self.settings_open = False
         self.apply_layout()
 
+    # ---------- selection ----------
+    def _build_select_bar(self):
+        icon = lambda name, tip, handler: ft.IconButton(icon=name, tooltip=tip, on_click=handler)
+        self.select_count = ft.Text("0 selected", weight=ft.FontWeight.W_500, expand=True)
+        self.sel_pin = icon(ft.Icons.PUSH_PIN_OUTLINED, "Pin", self.bulk_pin)
+        self.sel_archive = icon(ft.Icons.ARCHIVE_OUTLINED, "Archive", self.bulk_archive)
+        self.sel_tag = icon(ft.Icons.LABEL_OUTLINED, "Add tags", self.bulk_tag)
+        self.sel_delete = icon(ft.Icons.DELETE_OUTLINE, "Move to Trash", self.bulk_delete)
+        self.select_bar = ft.Column(
+            visible=False,
+            spacing=0,
+            controls=[
+                ft.Row(
+                    controls=[
+                        self.select_count,
+                        icon(ft.Icons.SELECT_ALL, "Select all", self.select_all),
+                        icon(ft.Icons.CLOSE, "Done (Esc)", self.exit_select),
+                    ]
+                ),
+                ft.Row(spacing=0, controls=[self.sel_pin, self.sel_archive, self.sel_tag, self.sel_delete]),
+            ],
+        )
+        col = self.sidebar.content
+        col.controls.insert(col.controls.index(self.notes_list), self.select_bar)
+
+    def _selected_notes(self) -> list:
+        """Selected notes that are still in the list being shown."""
+        shown = {n.id for n in self._visible()}
+        return [n for n in self.notes if n.id in self.selected and n.id in shown]
+
+    def _sync_select_ui(self):
+        notes = self._selected_notes() if self.selecting else []
+        all_pinned = bool(notes) and all(n.pinned for n in notes)
+        key = (self.selecting, len(notes), all_pinned, self.view_archived)
+        if key == getattr(self, "_select_key", None):
+            return
+        self._select_key = key
+        self.select_bar.visible = self.selecting
+        self.select_count.value = f"{len(notes)} selected"
+        self.sel_pin.icon = ft.Icons.PUSH_PIN if all_pinned else ft.Icons.PUSH_PIN_OUTLINED
+        self.sel_pin.tooltip = "Unpin" if all_pinned else "Pin"
+        self.sel_archive.icon = ft.Icons.UNARCHIVE_OUTLINED if self.view_archived else ft.Icons.ARCHIVE_OUTLINED
+        self.sel_archive.tooltip = "Unarchive" if self.view_archived else "Archive"
+        for b in (self.sel_pin, self.sel_archive, self.sel_tag, self.sel_delete):
+            b.disabled = not notes
+        try:
+            self.sidebar.update()
+        except RuntimeError:
+            pass   # not on the page yet (app is still starting)
+
+    def start_select(self, note: Note | None = None):
+        if self.in_trash:
+            return
+        self.selecting = True
+        self.selected = {note.id} if note is not None else set()
+        self.refresh_list()
+
+    def exit_select(self, e=None):
+        if not self.selecting:
+            return
+        self.selecting = False
+        self.selected = set()
+        self.refresh_list()
+
+    def on_tile_click(self, note: Note):
+        if not self.selecting:
+            self.open_note(note)
+            return
+        if note.id in self.selected:
+            self.selected.discard(note.id)
+        else:
+            self.selected.add(note.id)
+        self.refresh_list()
+
+    def select_all(self, e=None):
+        self.selected = {n.id for n in self._visible()}
+        self.refresh_list()
+
+    def _after_bulk(self, ids: set):
+        """Leave selection mode; open another note if the open one is gone from the list."""
+        self.selecting = False
+        self.selected = set()
+        if self.current is not None and self.current.id in ids:
+            self.current = None
+            remaining = self._ordered()
+            if remaining:
+                self.select_note(remaining[0])
+            else:
+                self.refresh_list()
+                self.show_empty()
+            self.show_editor = False
+            self.apply_layout()
+        else:
+            self.refresh_list()
+            self.show_status()
+
+    def _snack(self, text: str, undo=None):
+        self.page.show_dialog(
+            ft.SnackBar(
+                content=ft.Text(text),
+                action=ft.SnackBarAction(label="Undo", on_click=lambda e: undo()) if undo else None,
+                duration=ft.Duration(milliseconds=6000),
+                show_close_icon=bool(undo),
+            )
+        )
+
+    def bulk_pin(self, e=None):
+        notes = self._selected_notes()
+        if not notes:
+            return
+        pin = not all(n.pinned for n in notes)
+        for n in notes:
+            n.pinned = pin
+        self.save_now()
+        self._after_bulk(set())
+        self._snack(f"{'Pinned' if pin else 'Unpinned'} {len(notes)} note{'s' if len(notes) != 1 else ''}")
+
+    def bulk_archive(self, e=None):
+        notes = self._selected_notes()
+        if not notes:
+            return
+        flag = not self.view_archived
+        for n in notes:
+            n.archived = flag
+        self.save_now()
+        self._after_bulk({n.id for n in notes})
+        word = "Archived" if flag else "Unarchived"
+
+        def undo():
+            for n in notes:
+                if n in self.notes:
+                    n.archived = not flag
+            self.save_now()
+            self.refresh_list()
+            self.show_status()
+
+        self._snack(f"{word} {len(notes)} note{'s' if len(notes) != 1 else ''}", undo)
+
+    def bulk_delete(self, e=None):
+        notes = self._selected_notes()
+        if not notes:
+            return
+        if not self.settings.confirm_before_delete:
+            self._bulk_delete(notes)
+            return
+        count = len(notes)
+        self._confirm(
+            "Move to Trash?",
+            f"{count} note{'s' if count != 1 else ''} will be moved to Trash.",
+            "Move to Trash",
+            lambda: self._bulk_delete(notes),
+        )
+
+    def _bulk_delete(self, notes: list):
+        stamp = now_iso()
+        ids = {n.id for n in notes}
+        self.notes = [n for n in self.notes if n.id not in ids]
+        for n in notes:
+            n.deleted_at = stamp
+        self.trash = [n for n in self.trash if n.id not in ids] + list(notes)
+        self.save_now()
+        self._after_bulk(ids)
+
+        def undo():
+            for n in notes:
+                if n in self.trash:
+                    self.trash = [t for t in self.trash if t.id != n.id]
+                    n.deleted_at = ""
+                    self.notes.append(n)
+            self.save_now()
+            self.refresh_list()
+
+        self._snack(f"Moved {len(notes)} note{'s' if len(notes) != 1 else ''} to Trash", undo)
+
+    def bulk_tag(self, e=None):
+        notes = self._selected_notes()
+        if not notes:
+            return
+        field = ft.TextField(hint_text="work, home", autofocus=True, prefix=ft.Text("#"))
+
+        def add(_=None):
+            tags = [t for t in (clean_tag(p) for p in (field.value or "").split(",")) if t]
+            self.page.pop_dialog()
+            if not tags:
+                return
+            for n in notes:
+                have = {t.casefold() for t in n.tags}
+                for t in tags:
+                    if t.casefold() not in have:
+                        n.tags.append(t)
+                        have.add(t.casefold())
+            self.save_now()
+            self._after_bulk(set())
+            self._sync_tags()
+            self._snack(f"Tagged {len(notes)} note{'s' if len(notes) != 1 else ''}")
+
+        field.on_submit = add
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text(f"Add tags to {len(notes)} note{'s' if len(notes) != 1 else ''}"),
+                content=field,
+                actions=[
+                    ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
+                    ft.TextButton(content="Add", on_click=add),
+                ],
+                actions_alignment=ft.MainAxisAlignment.END,
+            )
+        )
+
     # ---------- filters ----------
     def set_filter(self, pinned: bool = False, tag: str = ""):
         """One filter at a time: pinned only, or one tag. No arguments = no filter."""
@@ -579,6 +798,7 @@ class LeafNoteApp:
                     on_click=lambda e, t=tag: self.set_filter(tag=t),
                 )
             )
+        items.append(ft.PopupMenuItem(content="Select notes…", on_click=lambda e: self.start_select()))
         b.items = items
         try:
             self.sidebar.update()
@@ -697,6 +917,7 @@ class LeafNoteApp:
         """Sidebar button: show the Archive list, or go back to the notes."""
         self.view_archived = not self.view_archived
         self.in_trash = False
+        self.selecting, self.selected = False, set()
         self.search.value = ""
         self.query = ""
         if self.narrow and self.show_editor:
@@ -736,6 +957,7 @@ class LeafNoteApp:
     def toggle_trash(self, e=None):
         self.in_trash = not self.in_trash
         self.view_archived = False
+        self.selecting, self.selected = False, set()
         self.search.value = ""
         self.query = ""
         if self.narrow and self.show_editor:
@@ -746,6 +968,7 @@ class LeafNoteApp:
     def _sync_trash_ui(self):
         self._sync_archive_ui()
         self._sync_filter_ui()
+        self._sync_select_ui()
         key = (self.in_trash, len(self.trash), self.view_archived)
         if key == getattr(self, "_trash_key", None):
             return
