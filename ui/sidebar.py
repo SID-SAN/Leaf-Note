@@ -10,9 +10,15 @@ class Sidebar:
     notes_list: ft.ListView
     theme_button: ft.IconButton
     sort_button: ft.PopupMenuButton
+    trash_button: ft.IconButton | None = None
+    trash_bar: ft.Row | None = None
+    trash_title: ft.Text | None = None
+    empty_trash_button: ft.TextButton | None = None
+    new_button: ft.Button | None = None
 
 
-def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort, sort_options, sort_value) -> Sidebar:
+def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort, sort_options, sort_value,
+                  on_trash=None, on_empty_trash=None) -> Sidebar:
     search = ft.TextField(
         hint_text="Search notes",
         prefix_icon=ft.Icons.SEARCH,
@@ -42,6 +48,10 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort,
         ],
     )
     search.expand = True
+    trash_button = ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, tooltip="Trash", on_click=on_trash)
+    trash_title = ft.Text("Trash", weight=ft.FontWeight.W_500, expand=True)
+    empty_trash_button = ft.TextButton(content="Empty trash", on_click=on_empty_trash)
+    trash_bar = ft.Row(visible=False, controls=[trash_title, empty_trash_button])
 
     container = ft.Container(
         width=300,
@@ -54,17 +64,23 @@ def build_sidebar(on_search, on_new, on_toggle_theme, on_open_settings, on_sort,
                 ft.Row(
                     controls=[
                         ft.Text("Leaf Note", size=22, weight=ft.FontWeight.BOLD, expand=True),
+                        trash_button,
                         theme_button,
                         settings_button,
                     ]
                 ),
                 ft.Row(spacing=4, controls=[search, sort_button]),
                 new_button,
+                trash_bar,
                 notes_list,
             ],
         ),
     )
-    return Sidebar(container, search, notes_list, theme_button, sort_button=sort_button)
+    return Sidebar(
+        container, search, notes_list, theme_button, sort_button=sort_button,
+        trash_button=trash_button, trash_bar=trash_bar, trash_title=trash_title,
+        empty_trash_button=empty_trash_button, new_button=new_button,
+    )
 
 def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
     lines = [t for t in (strip_markdown(ln) for ln in note.content.splitlines()) if t]
@@ -83,4 +99,32 @@ def build_note_tile(note: Note, selected: bool, on_click) -> ft.ListTile:
         selected=selected,
         dense=True,
         on_click=lambda e, n=note: on_click(n),
+    )
+
+
+def build_trash_tile(note: Note, on_restore, on_delete_forever) -> ft.ListTile:
+    title = note.title.strip() or derive_title(note.content) or "Untitled"
+    when = relative_time(note.deleted_at)
+    return ft.ListTile(
+        title=ft.Text(title, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+        subtitle=ft.Text(f"Deleted {when}".strip(), max_lines=1),
+        dense=True,
+        trailing=ft.Row(
+            tight=True,
+            spacing=0,
+            controls=[
+                ft.IconButton(
+                    icon=ft.Icons.RESTORE_FROM_TRASH,
+                    icon_size=20,
+                    tooltip="Restore",
+                    on_click=lambda e, n=note: on_restore(n),
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.DELETE_FOREVER,
+                    icon_size=20,
+                    tooltip="Delete forever",
+                    on_click=lambda e, n=note: on_delete_forever(n),
+                ),
+            ],
+        ),
     )

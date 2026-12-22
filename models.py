@@ -44,6 +44,21 @@ def derive_title(content: str, limit: int = 60) -> str:
             return text[:limit].rstrip()
     return ""
 
+def _clean_tags(value) -> list:
+    """A list of unique, non-empty tag strings (anything else is dropped)."""
+    if not isinstance(value, list):
+        return []
+    tags: list = []
+    for item in value:
+        tag = str(item).strip().lstrip("#").strip()
+        if tag and tag.casefold() not in (t.casefold() for t in tags):
+            tags.append(tag)
+    return tags
+
+
+now_iso = _now
+
+
 @dataclass
 class Note:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
@@ -52,6 +67,9 @@ class Note:
     updated_at: str = field(default_factory=_now)
     created_at: str = field(default_factory=_now)
     pinned: bool = False
+    deleted_at: str = ""            # '' = not in Trash
+    archived: bool = False
+    tags: list = field(default_factory=list)
 
     def touch(self) -> None:
         self.updated_at = _now()
@@ -69,4 +87,7 @@ class Note:
             updated_at=updated,
             created_at=data.get("created_at") or updated,
             pinned=bool(data.get("pinned", False)),
+            deleted_at=str(data.get("deleted_at") or ""),
+            archived=bool(data.get("archived", False)),
+            tags=_clean_tags(data.get("tags")),
         )

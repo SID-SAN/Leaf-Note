@@ -1,9 +1,9 @@
 import asyncio
 import threading
 import flet as ft
-from models import Note, derive_title
+from models import Note, derive_title, now_iso
 from ui.editor import build_editor
-from ui.sidebar import build_note_tile, build_sidebar
+from ui.sidebar import build_note_tile, build_sidebar, build_trash_tile
 from ui.settings_view import build_settings_view
 from settings import SORT_OPTIONS
 from settings import COLOR_THEMES, FONT_FAMILIES, THEME_MODES, Settings, font_args
@@ -58,7 +58,9 @@ class LeafNoteApp:
         self.restore_window()
         self.storage_notice = use_notes_dir(self.settings.data_dir)
         first_run = not notes_file().exists()
-        self.notes: list[Note] = load_notes()
+        loaded = load_notes()
+        self.notes: list[Note] = [n for n in loaded if not n.deleted_at]
+        self.trash: list[Note] = [n for n in loaded if n.deleted_at]   # kept until emptied
         if first_run and not self.notes:
             self.notes.append(welcome_note())
             save_notes(self.notes)
@@ -81,6 +83,7 @@ class LeafNoteApp:
         self.apply_theme()
 
         # Intercept window close so pending changes are flushed first.
+        self.in_trash = False            # sidebar shows the Trash list
         page.window.prevent_close = True
         page.window.on_event = self.on_window_event
         page.on_resize = self.on_resize
@@ -102,6 +105,7 @@ class LeafNoteApp:
             on_new=self.new_note,
             on_toggle_theme=self.toggle_theme,
             on_open_settings=self.open_settings, on_sort=self.set_sort, sort_options=SORT_OPTIONS, sort_value=self.settings.sort_by,
+            on_trash=self.toggle_trash, on_empty_trash=self.empty_trash,
         )
         editor = build_editor(
             on_title_change=self.on_title_change,
@@ -139,6 +143,11 @@ class LeafNoteApp:
         self.notes_list = sidebar.notes_list
         self.theme_button = sidebar.theme_button
         self.sort_button = sidebar.sort_button
+        self.trash_button = sidebar.trash_button
+        self.trash_bar = sidebar.trash_bar
+        self.trash_title = sidebar.trash_title
+        self.empty_trash_button = sidebar.empty_trash_button
+        self.new_button = sidebar.new_button
 
         self.editor = editor.container
         # Empty state: replaces the editor contents while no note is open.
@@ -209,7 +218,7 @@ class LeafNoteApp:
                 return
             self._dirty = False
             try:
-                save_notes(list(self.notes))
+                save_notes(list(self.notes) + list(self.trash))
                 self._save_failed = False
             except OSError:
                 self._dirty = True        # still unsaved; the next edit retries
@@ -277,6 +286,21 @@ class LeafNoteApp:
         return [n for n in notes if q in n.title.lower() or q in n.content.lower()]
 
     def refresh_list(self):
+        if self.in_trash:
+            q = self.query.strip().lower()
+            items = sorted(self.trash, key=lambda n: n.deleted_at, reverse=True)
+            if q:
+                items = [n for n in items if q in n.title.lower() or q in n.content.lower()]
+            if items:
+                self.notes_list.controls = [
+                    build_trash_tile(n, self.restore_from_trash, self.delete_forever) for n in items
+                ]
+            else:
+                msg = "No matching notes" if q else "Trash is empty"
+                self.notes_list.controls = [ft.Text(msg, italic=True)]
+            self.notes_list.update()
+            self._sync_trash_ui()
+            return
         visible = self._visible()
         if visible:
             self.notes_list.controls = [
@@ -291,6 +315,7 @@ class LeafNoteApp:
             msg = "No matching notes" if self.query.strip() else "No notes yet"
             self.notes_list.controls = [ft.Text(msg, italic=True)]
         self.notes_list.update()
+        self._sync_trash_ui()
 
     def show_empty(self):
         self.current = None
@@ -404,6 +429,9 @@ class LeafNoteApp:
 
     def new_note(self, e=None):
         self.preview_mode = False   # a new note is for typing
+        if self.in_trash:
+            self.in_trash = False
+            self._sync_trash_ui()
         self.search.value = ""
         self.query = ""
         note = Note()
@@ -434,7 +462,7 @@ class LeafNoteApp:
             ft.AlertDialog(
                 modal=True,
                 title=ft.Text("Delete note?"),
-                content=ft.Text(f'"{name}" will be permanently deleted.'),
+                content=ft.Text(f'"{name}" will be moved to Trash.'),
                 actions=[
                     ft.TextButton(content="Cancel", on_click=cancel),
                     ft.TextButton(content="Delete", on_click=confirm),
@@ -453,7 +481,7 @@ class LeafNoteApp:
             name = name[:40].rstrip() + "…"
         self.page.show_dialog(
             ft.SnackBar(
-                content=ft.Text(f'Deleted "{name}"'),
+                content=ft.Text(f'Moved "{name}" to Trash'),
                 action=ft.SnackBarAction(label="Undo", on_click=lambda e: self.restore_note(note)),
                 duration=ft.Duration(milliseconds=8000),
                 show_close_icon=True,
@@ -463,6 +491,8 @@ class LeafNoteApp:
     def restore_note(self, note: Note):
         if any(n.id == note.id for n in self.notes):
             return  # already back (e.g. Undo pressed twice)
+        self.trash = [n for n in self.trash if n.id != note.id]
+        note.deleted_at = ""
         self.notes.append(note)
         self.save_now()
         self.search.value = ""
@@ -471,6 +501,76 @@ class LeafNoteApp:
         self.show_editor = True
         self.settings_open = False
         self.apply_layout()
+
+    # ---------- trash ----------
+    def toggle_trash(self, e=None):
+        self.in_trash = not self.in_trash
+        self.search.value = ""
+        self.query = ""
+        if self.narrow and self.show_editor:
+            self.show_editor = False
+            self.apply_layout()
+        self.refresh_list()
+
+    def _sync_trash_ui(self):
+        key = (self.in_trash, len(self.trash))
+        if key == getattr(self, "_trash_key", None):
+            return
+        self._trash_key = key
+        n = len(self.trash)
+        self.trash_button.icon = ft.Icons.NOTES if self.in_trash else ft.Icons.DELETE_OUTLINE
+        self.trash_button.tooltip = "Back to notes" if self.in_trash else (f"Trash ({n})" if n else "Trash")
+        self.trash_bar.visible = self.in_trash
+        self.trash_title.value = f"Trash ({n})"
+        self.empty_trash_button.disabled = n == 0
+        self.new_button.visible = not self.in_trash
+        self.search.hint_text = "Search trash" if self.in_trash else "Search notes"
+        try:
+            self.sidebar.update()
+        except RuntimeError:
+            pass   # not on the page yet (app is still starting)
+
+    def _trash_name(self, note: Note) -> str:
+        name = note.title.strip() or derive_title(note.content) or "Untitled"
+        return name if len(name) <= 40 else name[:40].rstrip() + "…"
+
+    def restore_from_trash(self, note: Note):
+        if note not in self.trash:
+            return
+        self.trash = [n for n in self.trash if n.id != note.id]
+        note.deleted_at = ""
+        self.notes.append(note)
+        self.save_now()
+        self.refresh_list()
+        self._notify(f'Restored "{self._trash_name(note)}"')
+
+    def delete_forever(self, note: Note):
+        self._confirm(
+            "Delete forever?",
+            f'"{self._trash_name(note)}" will be permanently deleted. This can\'t be undone.',
+            "Delete forever",
+            lambda: self._purge([note]),
+        )
+
+    def empty_trash(self, e=None):
+        if not self.trash:
+            return
+        count = len(self.trash)
+        self._confirm(
+            "Empty trash?",
+            f"{count} note{'s' if count != 1 else ''} will be permanently deleted. This can't be undone.",
+            "Empty trash",
+            lambda: self._purge(list(self.trash)),
+        )
+
+    def _purge(self, doomed: list):
+        ids = {n.id for n in doomed}
+        self.save_now()
+        backup_notes(force=True)        # last safety copy, trash included
+        self.trash = [n for n in self.trash if n.id not in ids]
+        self.save_now()
+        self.refresh_list()
+        self.refresh_storage_info()
 
     def on_start_in_preview_change(self, e):
         self.settings.start_in_preview = bool(e.control.value)
@@ -481,10 +581,10 @@ class LeafNoteApp:
         save_settings(self.settings.to_dict())
 
     def _delete_note_impl(self, note: Note):
-        self.save_now()                 # make sure the file on disk is current
-        backup_notes(force=True)        # keep a copy from before the deletion
-        self.refresh_storage_info()
+        # Not deleted for good: the note moves to Trash until it is emptied.
         self.notes = [n for n in self.notes if n.id != note.id]
+        note.deleted_at = now_iso()
+        self.trash = [n for n in self.trash if n.id != note.id] + [note]
         self.save_now()
         if self.current is not None and self.current.id == note.id:
             self.current = None
@@ -934,8 +1034,8 @@ class LeafNoteApp:
         old_file = notes_file()
         new_file = target / NOTES_FILENAME
         try:
-            save_notes(self.notes, new_file)
-            if count_notes(new_file) != len(self.notes):
+            save_notes(self.notes + self.trash, new_file)
+            if count_notes(new_file) != len(self.notes) + len(self.trash):
                 raise OSError("The copy could not be verified")
         except OSError as err:
             self._show_message("Couldn't move your notes", f"{err}. Nothing was changed.")
@@ -951,7 +1051,9 @@ class LeafNoteApp:
     def _use_existing_notes(self, target: Path):
         self.save_now()  # keep the folder we're leaving up to date
         self._set_data_dir(target)
-        self.notes = load_notes()
+        loaded = load_notes()
+        self.notes = [n for n in loaded if not n.deleted_at]
+        self.trash = [n for n in loaded if n.deleted_at]
         self.current = None
         self.query = ""
         self.search.value = ""
