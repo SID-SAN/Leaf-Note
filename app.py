@@ -29,6 +29,7 @@ from paths import (
 )
 from storage import notes_file
 from welcome import welcome_note
+from store import JsonStore
 from storage import (
     NOTES_FILENAME,
     count_notes,
@@ -57,14 +58,15 @@ class LeafNoteApp:
         self.settings = Settings.from_dict(load_settings())
         self.restore_window()
         self.storage_notice = use_notes_dir(self.settings.data_dir)
-        first_run = not notes_file().exists()
-        loaded = load_notes()
+        self.store = JsonStore()
+        first_run = not self.store.exists()
+        loaded = self.store.load()
         self.notes: list[Note] = [n for n in loaded if not n.deleted_at]
         self.trash: list[Note] = [n for n in loaded if n.deleted_at]   # kept until emptied
         if first_run and not self.notes:
             self.notes.append(welcome_note())
-            save_notes(self.notes)
-        backup_notes()  # safety copy of the notes as they were when the app opened
+            self.store.save(self.notes)
+        self.store.backup()  # safety copy of the notes as they were when the app opened
         self.current: Note | None = None
         self.query = ""     
         self.narrow: bool | None = None  # set by apply_layout
@@ -235,7 +237,7 @@ class LeafNoteApp:
                 return
             self._dirty = False
             try:
-                save_notes(list(self.notes) + list(self.trash))
+                self.store.save(list(self.notes) + list(self.trash))
                 self._save_failed = False
             except OSError:
                 self._dirty = True        # still unsaved; the next edit retries
@@ -1024,7 +1026,7 @@ class LeafNoteApp:
     def _purge(self, doomed: list):
         ids = {n.id for n in doomed}
         self.save_now()
-        backup_notes(force=True)        # last safety copy, trash included
+        self.store.backup(force=True)   # last safety copy, trash included
         self.trash = [n for n in self.trash if n.id not in ids]
         self.save_now()
         self.refresh_list()
@@ -1064,7 +1066,7 @@ class LeafNoteApp:
             folder == default_data_dir(),
             self.storage_notice,
             can_reset=bool(self.settings.data_dir),
-            backups=len(list_backups()),
+            backups=len(self.store.backups()),
         )
 
     def open_backups_folder(self, e=None):
@@ -1414,7 +1416,7 @@ class LeafNoteApp:
         if not paths:
             return
         self.save_now()
-        backup_notes(force=True)  # safety copy from before the import
+        self.store.backup(force=True)  # safety copy from before the import
         result = import_files(paths)
         added, updated, skipped = merge_notes(self.notes, result.notes)
         self.save_now()
@@ -1461,9 +1463,9 @@ class LeafNoteApp:
             )
             return
 
-        target_file = target / NOTES_FILENAME
-        if target_file.exists():
-            found = count_notes(target_file)
+        target_file = self.store.data_path(target)
+        if self.store.has_data(target):
+            found = self.store.count(target)
             if found is None:
                 self._show_message(
                     "Can't read that folder's notes",
@@ -1489,27 +1491,19 @@ class LeafNoteApp:
 
     def _move_notes(self, target: Path):
         self.save_now()  # make sure the old file is up to date
-        old_file = notes_file()
-        new_file = target / NOTES_FILENAME
         try:
-            save_notes(self.notes + self.trash, new_file)
-            if count_notes(new_file) != len(self.notes) + len(self.trash):
-                raise OSError("The copy could not be verified")
+            self.store.copy_to(self.notes + self.trash, target)
         except OSError as err:
             self._show_message("Couldn't move your notes", f"{err}. Nothing was changed.")
             return
-        if old_file.exists():
-            try:
-                old_file.replace(old_file.with_name("notes.before-move.json"))
-            except OSError:
-                pass  # leaving the old file in place is harmless
+        self.store.retire()
         self._set_data_dir(target)
         self.page.update()
 
     def _use_existing_notes(self, target: Path):
         self.save_now()  # keep the folder we're leaving up to date
         self._set_data_dir(target)
-        loaded = load_notes()
+        loaded = self.store.load()
         self.notes = [n for n in loaded if not n.deleted_at]
         self.trash = [n for n in loaded if n.deleted_at]
         self.current = None

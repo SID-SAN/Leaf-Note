@@ -94,7 +94,11 @@ def count_notes(path: Path) -> int | None:
     """
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        return len(raw) if isinstance(raw, list) else None
+        if isinstance(raw, list):
+            return len(raw)
+        if isinstance(raw, dict) and isinstance(raw.get("notes"), list):
+            return len(raw["notes"])
+        return None
     except (OSError, json.JSONDecodeError):
         return None
 
