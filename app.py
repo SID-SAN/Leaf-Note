@@ -1,7 +1,7 @@
 import asyncio
 import threading
 import flet as ft
-from models import Note, clean_tag, derive_title, now_iso
+from models import Note, clean_folder, clean_tag, derive_title, now_iso
 from ui.editor import build_editor
 from ui.sidebar import build_note_tile, build_sidebar, build_trash_tile
 from ui.settings_view import build_settings_view
@@ -44,6 +44,7 @@ from storage import (
 )
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
+NO_FOLDER = "\x00"         # filter value meaning "notes without a folder"
 NARROW_BREAKPOINT = 700   # px; below this we show one pane at a time
 FILL_WIDTH = 100_000      # a cap this large means "fill the window"
 FLET_THEME_MODES = {
@@ -89,6 +90,7 @@ class LeafNoteApp:
         self.view_archived = False       # sidebar shows the Archive list
         self.filter_pinned = False       # list filter: pinned notes only
         self.filter_tag = ""             # list filter: one tag
+        self.filter_folder = None        # list filter: a folder name, NO_FOLDER, or None
         self.selecting = False           # multi-select mode in the list
         self.selected: set = set()       # ids of the selected notes
         page.window.prevent_close = True
@@ -163,6 +165,7 @@ class LeafNoteApp:
         self.archive_bar = sidebar.archive_bar
         self.archive_title = sidebar.archive_title
         self.filter_button = sidebar.filter_button
+        self._build_folder_button()
         self._build_select_bar()
 
         self.editor = editor.container
@@ -294,6 +297,12 @@ class LeafNoteApp:
         if self.filter_tag:
             want = self.filter_tag.casefold()
             pool = [n for n in pool if want in (t.casefold() for t in n.tags)]
+        if self.filter_folder is not None:
+            if self.filter_folder == NO_FOLDER:
+                pool = [n for n in pool if not n.folder]
+            else:
+                want_folder = self.filter_folder.casefold()
+                pool = [n for n in pool if n.folder.casefold() == want_folder]
         if key == "title":
             def title_key(n: Note):
                 name = n.title.strip() or derive_title(n.content)
@@ -373,7 +382,7 @@ class LeafNoteApp:
             ]
         else:
             msg = "No matching notes" if self.query.strip() else (
-                "No notes match this filter" if (self.filter_pinned or self.filter_tag)
+                "No notes match this filter" if (self.filter_pinned or self.filter_tag or self.filter_folder is not None)
                 else "Archive is empty" if self.view_archived else "No notes yet"
             )
             self.notes_list.controls = [ft.Text(msg, italic=True)]
@@ -505,6 +514,8 @@ class LeafNoteApp:
         self.search.value = ""
         self.query = ""
         note = Note()
+        if self.filter_folder not in (None, NO_FOLDER):
+            note.folder = self.filter_folder   # a new note goes into the folder being shown
         self.notes.append(note)
         self.save_now()
         self.select_note(note)
@@ -580,6 +591,7 @@ class LeafNoteApp:
         self.sel_archive = icon(ft.Icons.ARCHIVE_OUTLINED, "Archive", self.bulk_archive)
         self.sel_tag = icon(ft.Icons.LABEL_OUTLINED, "Add tags", self.bulk_tag)
         self.sel_delete = icon(ft.Icons.DELETE_OUTLINE, "Move to Trash", self.bulk_delete)
+        self.sel_move = icon(ft.Icons.DRIVE_FILE_MOVE_OUTLINE, "Move to folder", self.bulk_move)
         self.select_bar = ft.Column(
             visible=False,
             spacing=0,
@@ -591,7 +603,7 @@ class LeafNoteApp:
                         icon(ft.Icons.CLOSE, "Done (Esc)", self.exit_select),
                     ]
                 ),
-                ft.Row(spacing=0, controls=[self.sel_pin, self.sel_archive, self.sel_tag, self.sel_delete]),
+                ft.Row(spacing=0, controls=[self.sel_pin, self.sel_archive, self.sel_tag, self.sel_move, self.sel_delete]),
             ],
         )
         col = self.sidebar.content
@@ -615,7 +627,7 @@ class LeafNoteApp:
         self.sel_pin.tooltip = "Unpin" if all_pinned else "Pin"
         self.sel_archive.icon = ft.Icons.UNARCHIVE_OUTLINED if self.view_archived else ft.Icons.ARCHIVE_OUTLINED
         self.sel_archive.tooltip = "Unarchive" if self.view_archived else "Archive"
-        for b in (self.sel_pin, self.sel_archive, self.sel_tag, self.sel_delete):
+        for b in (self.sel_pin, self.sel_archive, self.sel_tag, self.sel_move, self.sel_delete):
             b.disabled = not notes
         try:
             self.sidebar.update()
@@ -782,35 +794,233 @@ class LeafNoteApp:
             )
         )
 
+    # ---------- folders ----------
+    def _folder_counts(self) -> dict:
+        """casefolded name -> [name, number of notes], for the notes that are not in Trash."""
+        counts: dict = {}
+        for n in self.notes:
+            if n.folder:
+                counts.setdefault(n.folder.casefold(), [n.folder, 0])[1] += 1
+        return counts
+
+    def _canonical_folder(self, name: str) -> str:
+        """The folder name as it already exists (so "work" joins "Work"), or the cleaned new name."""
+        name = clean_folder(name)
+        known = self._folder_counts().get(name.casefold())
+        return known[0] if known else name
+
+    def _build_folder_button(self):
+        self.folder_button = ft.TextButton(
+            content="No folder", icon=ft.Icons.FOLDER_OUTLINED, on_click=self.choose_folder
+        )
+
+    def choose_folder(self, e=None):
+        note = self.current
+        if note is None:
+            return
+        self._folder_dialog(
+            "Move note to folder", note.folder, lambda name: self._move_to_folder([note], name)
+        )
+
+    def bulk_move(self, e=None):
+        notes = self._selected_notes()
+        if not notes:
+            return
+        count = len(notes)
+        self._folder_dialog(
+            f"Move {count} note{'s' if count != 1 else ''} to folder",
+            "",
+            lambda name: self._move_to_folder(notes, name, bulk=True),
+        )
+
+    def _move_to_folder(self, notes: list, name: str, bulk: bool = False):
+        name = self._canonical_folder(name)
+        for n in notes:
+            n.folder = name      # organisation, not an edit: updated_at stays
+        self.save_now()
+        if bulk:
+            self._after_bulk(set())
+        else:
+            self.refresh_list()
+            self._sync_tags()
+        count = len(notes)
+        self._snack(f"Moved {count} note{'s' if count != 1 else ''} to {name or 'No folder'}")
+
+    def _after_close(self, action):
+        self.page.pop_dialog()
+        action()
+
+    def _folder_dialog(self, title: str, current: str, on_pick):
+        names = sorted(self._folder_counts().values(), key=lambda v: v[0].casefold())
+        field = ft.TextField(hint_text="New folder", dense=True)
+
+        def pick(name):
+            self.page.pop_dialog()
+            on_pick(name)
+
+        def create(_=None):
+            name = clean_folder(field.value)
+            if name:
+                pick(name)
+
+        field.on_submit = create
+        rows = [
+            ft.ListTile(
+                title=ft.Text("No folder"),
+                leading=ft.Icon(ft.Icons.CHECK) if not current else None,
+                dense=True,
+                on_click=lambda e: pick(""),
+            )
+        ]
+        for name, count in names:
+            here = bool(current) and name.casefold() == current.casefold()
+            rows.append(
+                ft.ListTile(
+                    title=ft.Text(f"{name} ({count})"),
+                    leading=ft.Icon(ft.Icons.CHECK if here else ft.Icons.FOLDER_OUTLINED),
+                    dense=True,
+                    on_click=lambda e, n=name: pick(n),
+                    trailing=ft.Row(
+                        tight=True,
+                        spacing=0,
+                        controls=[
+                            ft.IconButton(
+                                icon=ft.Icons.EDIT_OUTLINED,
+                                icon_size=18,
+                                tooltip="Rename folder",
+                                on_click=lambda e, n=name: self._after_close(lambda: self._rename_folder_dialog(n)),
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.DELETE_OUTLINE,
+                                icon_size=18,
+                                tooltip="Delete folder",
+                                on_click=lambda e, n=name: self._after_close(lambda: self._delete_folder_dialog(n)),
+                            ),
+                        ],
+                    ),
+                )
+            )
+        self.page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text(title),
+                content=ft.Container(
+                    width=340,
+                    height=min(420, 120 + 56 * len(rows)),
+                    content=ft.Column(tight=True, scroll=ft.ScrollMode.AUTO, controls=[field] + rows),
+                ),
+                actions=[ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog())],
+                actions_alignment=ft.MainAxisAlignment.END,
+            )
+        )
+
+    def _rename_folder_dialog(self, old: str):
+        field = ft.TextField(value=old, autofocus=True)
+
+        def do(_=None):
+            self.page.pop_dialog()
+            self._rename_folder(old, field.value)
+
+        field.on_submit = do
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Rename folder"),
+                content=field,
+                actions=[
+                    ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
+                    ft.TextButton(content="Rename", on_click=do),
+                ],
+                actions_alignment=ft.MainAxisAlignment.END,
+            )
+        )
+
+    def _rename_folder(self, old: str, new: str):
+        target = clean_folder(new)
+        if target and target.casefold() != old.casefold():
+            target = self._canonical_folder(target)   # renaming into an existing folder merges them
+        if not target or target == old:
+            return
+        for n in self.notes + self.trash:
+            if n.folder.casefold() == old.casefold():
+                n.folder = target
+        if self.filter_folder not in (None, NO_FOLDER) and self.filter_folder.casefold() == old.casefold():
+            self.filter_folder = target
+        self.save_now()
+        self.refresh_list()
+        self._sync_tags()
+        self._snack(f'Renamed to "{target}"')
+
+    def _delete_folder_dialog(self, name: str):
+        count = self._folder_counts().get(name.casefold(), [name, 0])[1]
+        self._confirm(
+            "Delete folder?",
+            f'The folder "{name}" will be removed. Its {count} note{"s" if count != 1 else ""} '
+            "are kept and become unfiled.",
+            "Delete folder",
+            lambda: self._delete_folder(name),
+        )
+
+    def _delete_folder(self, name: str):
+        for n in self.notes + self.trash:
+            if n.folder.casefold() == name.casefold():
+                n.folder = ""
+        if self.filter_folder not in (None, NO_FOLDER) and self.filter_folder.casefold() == name.casefold():
+            self.filter_folder = None
+        self.save_now()
+        self.refresh_list()
+        self._sync_tags()
+        self._snack(f'Deleted folder "{name}"')
+
     # ---------- filters ----------
-    def set_filter(self, pinned: bool = False, tag: str = ""):
-        """One filter at a time: pinned only, or one tag. No arguments = no filter."""
+    def set_filter(self, pinned: bool = False, tag: str = "", folder: str | None = None):
+        """One filter at a time: pinned only, one tag, or one folder. No arguments = no filter."""
         self.filter_pinned = pinned
         self.filter_tag = tag
+        self.filter_folder = folder
         self.refresh_list()
 
     def _sync_filter_ui(self):
         pool = [n for n in self.notes if n.archived == self.view_archived]
         counts: dict = {}
+        fcounts: dict = {}
+        unfiled = 0
         for n in pool:
             for t in n.tags:
                 counts.setdefault(t.casefold(), [t, 0])[1] += 1
-        if self.filter_tag and self.filter_tag.casefold() not in counts:
-            self.filter_tag = ""       # the last note with that tag lost it
+            if n.folder:
+                fcounts.setdefault(n.folder.casefold(), [n.folder, 0])[1] += 1
+            else:
+                unfiled += 1
+        folder = self.filter_folder
+        gone = (
+            (self.filter_tag and self.filter_tag.casefold() not in counts)
+            or (folder == NO_FOLDER and unfiled == 0)
+            or (folder not in (None, NO_FOLDER) and folder.casefold() not in fcounts)
+        )
+        if gone:
+            self.filter_tag = ""       # nothing is left to show for that filter
+            self.filter_folder = None
             self.refresh_list()
             return
         tags = sorted(counts.values(), key=lambda x: x[0].casefold())
-        key = (self.in_trash, self.filter_pinned, self.filter_tag.casefold(), tuple((t, c) for t, c in tags))
+        folders = sorted(fcounts.values(), key=lambda x: x[0].casefold())
+        key = (
+            self.in_trash, self.filter_pinned, self.filter_tag.casefold(),
+            folder.casefold() if folder else folder,
+            tuple((t, c) for t, c in tags), tuple((f, c) for f, c in folders), unfiled if folders else 0,
+        )
         if key == getattr(self, "_filter_key", None):
             return
         self._filter_key = key
-        active = self.filter_pinned or bool(self.filter_tag)
+        active = self.filter_pinned or bool(self.filter_tag) or folder is not None
         b = self.filter_button
         b.visible = not self.in_trash
         b.icon = ft.Icons.FILTER_ALT if active else ft.Icons.FILTER_LIST
         b.tooltip = (
             "Filter: pinned only" if self.filter_pinned
             else f"Filter: #{self.filter_tag}" if self.filter_tag
+            else "Filter: no folder" if folder == NO_FOLDER
+            else f"Filter: folder {folder}" if folder is not None
             else "Filter"
         )
         items = [
@@ -818,6 +1028,22 @@ class LeafNoteApp:
             ft.PopupMenuItem(content="Pinned only", checked=self.filter_pinned,
                              on_click=lambda e: self.set_filter(pinned=True)),
         ]
+        for name, count in folders:
+            items.append(
+                ft.PopupMenuItem(
+                    content=f"Folder: {name} ({count})",
+                    checked=folder not in (None, NO_FOLDER) and name.casefold() == folder.casefold(),
+                    on_click=lambda e, f=name: self.set_filter(folder=f),
+                )
+            )
+        if folders and unfiled:
+            items.append(
+                ft.PopupMenuItem(
+                    content=f"No folder ({unfiled})",
+                    checked=folder == NO_FOLDER,
+                    on_click=lambda e: self.set_filter(folder=NO_FOLDER),
+                )
+            )
         for tag, count in tags:
             items.append(
                 ft.PopupMenuItem(
@@ -837,11 +1063,14 @@ class LeafNoteApp:
     def _sync_tags(self):
         note = self.current
         tags = tuple(note.tags) if note else ()
-        key = (note.id if note else None, tags)
+        folder = note.folder if note else ""
+        key = (note.id if note else None, tags, folder)
         if key == getattr(self, "_tags_key", None):
             return
         self._tags_key = key
-        self.tag_row.controls = [
+        self.folder_button.content = folder or "No folder"
+        self.folder_button.icon = ft.Icons.FOLDER if folder else ft.Icons.FOLDER_OUTLINED
+        self.tag_row.controls = [self.folder_button] + [
             ft.Chip(
                 label=ft.Text(f"#{t}"),
                 delete_icon_tooltip="Remove tag",

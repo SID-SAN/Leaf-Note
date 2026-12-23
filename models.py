@@ -44,6 +44,11 @@ def derive_title(content: str, limit: int = 60) -> str:
             return text[:limit].rstrip()
     return ""
 
+def clean_folder(text) -> str:
+    """A folder name: single spaces, at most 40 characters."""
+    return " ".join(str(text or "").split())[:40]
+
+
 def clean_tag(text: str) -> str:
     """One tag: no leading #, spaces become dashes, at most 30 characters."""
     tag = "-".join(str(text).strip().lstrip("#").split())
@@ -76,6 +81,7 @@ class Note:
     deleted_at: str = ""            # '' = not in Trash
     archived: bool = False
     tags: list = field(default_factory=list)
+    folder: str = ""                 # '' = no folder (a folder is just a name)
 
     def touch(self) -> None:
         self.updated_at = _now()
@@ -96,4 +102,5 @@ class Note:
             deleted_at=str(data.get("deleted_at") or ""),
             archived=bool(data.get("archived", False)),
             tags=_clean_tags(data.get("tags")),
+            folder=clean_folder(data.get("folder")),
         )

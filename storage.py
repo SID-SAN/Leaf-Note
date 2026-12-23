@@ -12,7 +12,7 @@ NOTES_FILENAME = "notes.json"
 def notes_file() -> Path:
     return notes_dir() / NOTES_FILENAME
 
-NOTES_SCHEMA_VERSION = 4
+NOTES_SCHEMA_VERSION = 5
 
 
 def _migrate_v0_to_v1(data):
@@ -54,11 +54,21 @@ def _migrate_v3_to_v4(data):
     return {**data, "notes": notes}
 
 
+def _migrate_v4_to_v5(data):
+    """v5 adds folder (a name, '' = no folder) to every note."""
+    notes = [
+        {**item, "folder": str(item.get("folder") or "")} if isinstance(item, dict) else item
+        for item in data.get("notes", [])
+    ]
+    return {**data, "notes": notes}
+
+
 MIGRATIONS = {
     0: _migrate_v0_to_v1,
     1: _migrate_v1_to_v2,
     2: _migrate_v2_to_v3,
     3: _migrate_v3_to_v4,
+    4: _migrate_v4_to_v5,
 }
 
 

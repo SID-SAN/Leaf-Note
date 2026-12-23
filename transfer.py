@@ -118,6 +118,7 @@ def merge_notes(current: list[Note], incoming: list[Note]) -> tuple[int, int, in
             existing.pinned = note.pinned
             existing.tags = list(note.tags)
             existing.archived = note.archived
+            existing.folder = note.folder
             updated += 1
         else:
             skipped += 1

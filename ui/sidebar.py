@@ -107,7 +107,8 @@ def build_note_tile(note: Note, selected: bool, on_click, on_long_press=None, se
         preview = lines[1] if len(lines) > 1 else ("" if lines else "Empty note")
     when = relative_time(note.updated_at)
     tags = " ".join(f"#{t}" for t in note.tags[:3])
-    subtitle = " · ".join(part for part in (when, tags, preview) if part)
+    folder = f"📁 {note.folder}" if note.folder else ""
+    subtitle = " · ".join(part for part in (when, folder, tags, preview) if part)
     return ft.ListTile(
         leading=(
             ft.Icon(ft.Icons.CHECK_BOX if selected else ft.Icons.CHECK_BOX_OUTLINE_BLANK)

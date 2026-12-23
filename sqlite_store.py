@@ -31,7 +31,7 @@ from storage import (
 from store import JsonStore
 
 DB_FILENAME = "notes.db"
-DB_SCHEMA_VERSION = 2          # 2 = adds the full-text search index
+DB_SCHEMA_VERSION = 3          # 2 = full-text search index, 3 = folder column
 PRE_SQLITE_NAME = "notes.pre-sqlite.json"
 
 SCHEMA = """
@@ -44,15 +44,16 @@ CREATE TABLE IF NOT EXISTS notes (
     pinned     INTEGER NOT NULL DEFAULT 0,
     deleted_at TEXT NOT NULL DEFAULT '',
     archived   INTEGER NOT NULL DEFAULT 0,
-    tags       TEXT NOT NULL DEFAULT '[]'
+    tags       TEXT NOT NULL DEFAULT '[]',
+    folder     TEXT NOT NULL DEFAULT ''
 )
 """
-COLUMNS = "id, title, content, created_at, updated_at, pinned, deleted_at, archived, tags"
+COLUMNS = "id, title, content, created_at, updated_at, pinned, deleted_at, archived, tags, folder"
 UPSERT = (
-    f"INSERT INTO notes ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+    f"INSERT INTO notes ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
     "ON CONFLICT(id) DO UPDATE SET title=excluded.title, content=excluded.content, "
     "created_at=excluded.created_at, updated_at=excluded.updated_at, pinned=excluded.pinned, "
-    "deleted_at=excluded.deleted_at, archived=excluded.archived, tags=excluded.tags"
+    "deleted_at=excluded.deleted_at, archived=excluded.archived, tags=excluded.tags, folder=excluded.folder"
 )
 
 # Full-text index kept in step with `notes` by triggers (an "external content" table).
@@ -84,7 +85,7 @@ def _row(note: Note) -> tuple:
     return (
         d["id"], d["title"], d["content"], d["created_at"], d["updated_at"],
         int(bool(d["pinned"])), d.get("deleted_at") or "", int(bool(d.get("archived"))),
-        json.dumps(d.get("tags") or [], ensure_ascii=False),
+        json.dumps(d.get("tags") or [], ensure_ascii=False), d.get("folder") or "",
     )
 
 
@@ -96,7 +97,7 @@ def _note(row) -> Note:
     return Note.from_dict({
         "id": row[0], "title": row[1], "content": row[2], "created_at": row[3],
         "updated_at": row[4], "pinned": bool(row[5]), "deleted_at": row[6],
-        "archived": bool(row[7]), "tags": tags,
+        "archived": bool(row[7]), "tags": tags, "folder": row[9],
     })
 
 
@@ -107,6 +108,9 @@ def _connect(path: Path) -> sqlite3.Connection:
 def _init(conn: sqlite3.Connection) -> None:
     """Create or upgrade the tables (safe to call every time)."""
     conn.execute(SCHEMA)
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(notes)")}
+    if "folder" not in columns:          # database made before folders existed
+        conn.execute("ALTER TABLE notes ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version < 2 and not _NO_FTS[0]:
         try:
@@ -119,6 +123,8 @@ def _init(conn: sqlite3.Connection) -> None:
             conn.rollback()
     if version == 0:
         version = 1
+    if version >= 2:
+        version = DB_SCHEMA_VERSION      # the folder column is in place
     if conn.execute("PRAGMA user_version").fetchone()[0] != version:
         conn.execute(f"PRAGMA user_version = {version}")
     conn.commit()
