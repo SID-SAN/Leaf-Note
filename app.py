@@ -305,17 +305,42 @@ class LeafNoteApp:
             notes = sorted(pool, key=lambda n: n.updated_at, reverse=True)
         return sorted(notes, key=lambda n: not n.pinned)  # pinned first, stable
 
+    def _run_search(self, text: str):
+        """Ask the store (full-text index) for the notes matching `text`."""
+        q = text.strip().lower()
+        ids = None
+        if q:
+            try:
+                self.flush()   # search what is saved, including the latest edit
+                ids = self.store.search(q)
+            except Exception:
+                ids = None
+        self._fts = (q, ids)
+
     def _visible(self) -> list[Note]:
         q = self.query.strip().lower()
         notes = self._ordered()
         if not q:
             return notes
-        tag_q = q.lstrip("#")
-        return [
-            n for n in notes
-            if q in n.title.lower() or q in n.content.lower()
-            or any(tag_q in t.lower() for t in n.tags)
-        ]
+        words = q.split()
+        fts_query, fts_ids = getattr(self, "_fts", ("", None))
+        rank = {nid: i for i, nid in enumerate(fts_ids)} if (fts_ids is not None and fts_query == q) else {}
+
+        def word_ok(w, text, tags):
+            if w.startswith("#") and len(w) > 1:
+                return w in text or any(w[1:] in t for t in tags)
+            return w in text or any(w in t for t in tags)
+
+        def matches(n):
+            text = f"{n.title}\n{n.content}".lower()
+            tags = [t.lower() for t in n.tags]
+            return all(word_ok(w, text, tags) for w in words)
+
+        found = [n for n in notes if n.id in rank or matches(n)]
+        if rank:
+            # best matches first; notes the index doesn't rank keep your sort order
+            found.sort(key=lambda n: rank.get(n.id, len(rank)))
+        return found
 
     def refresh_list(self):
         if self.in_trash:
@@ -465,6 +490,7 @@ class LeafNoteApp:
 
     def on_search_change(self, e):
         self.query = e.control.value or ""
+        self._run_search(self.query)
         self.refresh_list()
 
     def new_note(self, e=None):

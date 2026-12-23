@@ -43,6 +43,9 @@ class JsonStore:
     def backup(self, force: bool = False):
         return backup_notes(force=force)
 
+    def search(self, text: str):
+        return None   # no full-text index in the JSON store
+
     def backups(self) -> list[Path]:
         return list_backups()
 

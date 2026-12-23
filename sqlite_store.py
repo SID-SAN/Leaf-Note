@@ -1,5 +1,6 @@
 """The notes in a SQLite database (notes.db) instead of one JSON file.
 
+* Full-text search (FTS5) over title, text and tags, when this SQLite has it.
 * Autosave writes only the notes that changed, in one transaction.
 * The first time a folder is opened, notes.json is copied into the database,
   the copy is checked note by note, and the old file is kept as
@@ -8,6 +9,7 @@
 """
 import json
 import os
+import re
 import sqlite3
 import time
 from datetime import datetime
@@ -29,7 +31,7 @@ from storage import (
 from store import JsonStore
 
 DB_FILENAME = "notes.db"
-DB_SCHEMA_VERSION = 1
+DB_SCHEMA_VERSION = 2          # 2 = adds the full-text search index
 PRE_SQLITE_NAME = "notes.pre-sqlite.json"
 
 SCHEMA = """
@@ -52,6 +54,25 @@ UPSERT = (
     "created_at=excluded.created_at, updated_at=excluded.updated_at, pinned=excluded.pinned, "
     "deleted_at=excluded.deleted_at, archived=excluded.archived, tags=excluded.tags"
 )
+
+# Full-text index kept in step with `notes` by triggers (an "external content" table).
+FTS_SQL = [
+    "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5("
+    "title, content, tags, content='notes', content_rowid='rowid', "
+    "tokenize='unicode61 remove_diacritics 2')",
+    "CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN "
+    "INSERT INTO notes_fts(rowid, title, content, tags) "
+    "VALUES (new.rowid, new.title, new.content, new.tags); END",
+    "CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN "
+    "INSERT INTO notes_fts(notes_fts, rowid, title, content, tags) "
+    "VALUES ('delete', old.rowid, old.title, old.content, old.tags); END",
+    "CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE ON notes BEGIN "
+    "INSERT INTO notes_fts(notes_fts, rowid, title, content, tags) "
+    "VALUES ('delete', old.rowid, old.title, old.content, old.tags); "
+    "INSERT INTO notes_fts(rowid, title, content, tags) "
+    "VALUES (new.rowid, new.title, new.content, new.tags); END",
+]
+_NO_FTS = [False]   # set once if this SQLite build has no FTS5
 
 
 def _fingerprint(note: Note) -> str:
@@ -84,9 +105,27 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def _init(conn: sqlite3.Connection) -> None:
+    """Create or upgrade the tables (safe to call every time)."""
     conn.execute(SCHEMA)
-    if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
-        conn.execute(f"PRAGMA user_version = {DB_SCHEMA_VERSION}")
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < 2 and not _NO_FTS[0]:
+        try:
+            for statement in FTS_SQL:
+                conn.execute(statement)
+            conn.execute("INSERT INTO notes_fts(notes_fts) VALUES ('rebuild')")   # index existing notes
+            version = 2
+        except sqlite3.OperationalError:
+            _NO_FTS[0] = True             # no FTS5 here: search falls back to plain matching
+            conn.rollback()
+    if version == 0:
+        version = 1
+    if conn.execute("PRAGMA user_version").fetchone()[0] != version:
+        conn.execute(f"PRAGMA user_version = {version}")
+    conn.commit()
+
+
+def _has_fts(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'notes_fts'").fetchone() is not None
 
 
 def _read_all(conn: sqlite3.Connection) -> list[Note]:
@@ -192,10 +231,19 @@ class SqliteStore:
         try:
             conn = _connect(db)
             try:
+                try:
+                    _init(conn)          # upgrades an older database (adds the search index)
+                except sqlite3.Error:
+                    pass                 # e.g. read-only folder: reading still works
                 notes = _read_all(conn)
             finally:
                 conn.close()
-        except sqlite3.DatabaseError:
+        except sqlite3.DatabaseError as err:
+            text = str(err).lower()
+            if not any(s in text for s in ("not a database", "malformed", "no such table", "encrypted")):
+                # locked, unreadable, ...: not proof of damage. Never carry on with an empty list,
+                # the next save would then delete the real notes.
+                raise OSError(f"Can't open the notes database: {err}") from err
             self._saved.pop(db, None)
             try:
                 db.replace(db.with_name("notes.corrupt.db"))   # keep it, don't overwrite it
@@ -235,6 +283,32 @@ class SqliteStore:
         except sqlite3.Error as err:
             self._saved.pop(db, None)      # unknown state: re-read before the next save
             raise OSError(str(err)) from err
+
+    def search(self, text: str) -> list[str] | None:
+        """Ids of the notes matching every word of `text` (a word may be just its start),
+        best match first. None if full-text search isn't available."""
+        words = re.findall(r"\w+", text, re.UNICODE)
+        if not words or not self._ensure():
+            return None
+        db = self._db()
+        if not db.exists():
+            return None
+        query = " ".join(f'"{w}"*' for w in words)
+        try:
+            conn = _connect(db)
+            try:
+                if not _has_fts(conn):
+                    return None
+                rows = conn.execute(
+                    "SELECT notes.id FROM notes_fts JOIN notes ON notes.rowid = notes_fts.rowid "
+                    "WHERE notes_fts MATCH ? ORDER BY bm25(notes_fts, 10.0, 1.0, 5.0)",
+                    (query,),
+                ).fetchall()
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return None
+        return [r[0] for r in rows]
 
     def count(self, folder: Path | None = None) -> int | None:
         db = self._db(folder)
