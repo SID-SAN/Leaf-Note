@@ -61,3 +61,13 @@ class JsonStore:
                 old.replace(old.with_name("notes.before-move.json"))
             except OSError:
                 pass  # leaving the old file in place is harmless
+
+
+def open_store():
+    """The store to use: SQLite when this Python has it, otherwise the JSON file."""
+    try:
+        import sqlite3  # noqa: F401  (missing on some builds)
+        from sqlite_store import SqliteStore
+        return SqliteStore()
+    except Exception:
+        return JsonStore()

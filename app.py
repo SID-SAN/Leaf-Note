@@ -29,7 +29,7 @@ from paths import (
 )
 from storage import notes_file
 from welcome import welcome_note
-from store import JsonStore
+from store import open_store
 from storage import (
     NOTES_FILENAME,
     count_notes,
@@ -58,7 +58,7 @@ class LeafNoteApp:
         self.settings = Settings.from_dict(load_settings())
         self.restore_window()
         self.storage_notice = use_notes_dir(self.settings.data_dir)
-        self.store = JsonStore()
+        self.store = open_store()
         first_run = not self.store.exists()
         loaded = self.store.load()
         self.notes: list[Note] = [n for n in loaded if not n.deleted_at]
@@ -1484,7 +1484,7 @@ class LeafNoteApp:
             self._confirm(
                 "Move your notes?",
                 f"Your {len(self.notes)} notes will be copied to {target}. "
-                "The old file is kept as notes.before-move.json.",
+                "The old notes file is kept in the old folder (its name contains \"before-move\").",
                 "Move notes",
                 lambda: self._move_notes(target),
             )
