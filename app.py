@@ -212,6 +212,10 @@ class LeafNoteApp:
                 controls=[self.sidebar, self.divider, self.editor, self.settings_view],            )
         )
         self.refresh_storage_info()
+        # Android Back: Flet asks us before closing the app (see on_confirm_pop)
+        root = self.page.views[0]
+        root.can_pop = False
+        root.on_confirm_pop = self.on_confirm_pop
 
     # ---------- saving ----------
     def schedule_save(self):
@@ -468,6 +472,40 @@ class LeafNoteApp:
                 self.close_settings()
             else:
                 self.open_settings()
+
+    # ---------- system back button ----------
+    def _back_step(self) -> bool:
+        """Step back one level. Returns False when there is nothing left to step out of."""
+        if self.settings_open:
+            self.close_settings()
+        elif self.selecting:
+            self.exit_select()
+        elif self.narrow and self.show_editor:
+            self.go_back()
+        elif self.in_trash:
+            self.toggle_trash()
+        elif self.view_archived:
+            self.toggle_archive_view()
+        elif self.query.strip():
+            self.search.value = ""
+            self.query = ""
+            self._run_search("")
+            self.refresh_list()
+            self.search.update()
+        elif self.filter_pinned or self.filter_tag or self.filter_folder is not None:
+            self.set_filter()
+        else:
+            return False
+        return True
+
+    async def on_confirm_pop(self, e):
+        """Android Back: go back one level, or let the app close from the top level."""
+        view = e.control
+        try:
+            handled = self._back_step()
+        except Exception:
+            handled = False       # never trap the user: if something fails, Back closes the app
+        await view.confirm_pop(not handled)
 
     # ---------- handlers ----------
     def open_settings(self, e=None):
