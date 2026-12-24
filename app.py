@@ -206,10 +206,14 @@ class LeafNoteApp:
         self._sync_theme_icon()
 
         self.page.add(
-            ft.Row(
+            ft.SafeArea(
                 expand=True,
-                spacing=0,
-                controls=[self.sidebar, self.divider, self.editor, self.settings_view],            )
+                content=ft.Row(
+                    expand=True,
+                    spacing=0,
+                    controls=[self.sidebar, self.divider, self.editor, self.settings_view],
+                ),
+            )
         )
         self.refresh_storage_info()
         # Android Back: Flet asks us before closing the app (see on_confirm_pop)
