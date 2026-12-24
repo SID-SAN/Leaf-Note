@@ -68,9 +68,11 @@ class SettingsView:
         notice: str | None,
         can_reset: bool,
         backups: int,
+        engine: str = "",
     ) -> None:
         kind = "default location" if is_default else "custom location"
-        self.folder_label.value = f"{folder}\n({kind})\nBackups: {backups} saved"
+        stored = f"\nStored as: {engine}" if engine else ""
+        self.folder_label.value = f"{folder}\n({kind}){stored}\nBackups: {backups} saved"
         self.notice_label.value = notice or ""
         self.notice_label.visible = bool(notice)
         self.reset_folder_button.visible = can_reset and not IS_MOBILE

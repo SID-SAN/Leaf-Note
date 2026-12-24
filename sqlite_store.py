@@ -10,6 +10,7 @@
 import json
 import os
 import re
+import shutil
 import sqlite3
 import time
 from datetime import datetime
@@ -161,6 +162,7 @@ class SqliteStore:
         self._saved: dict = {}            # db path -> {note id: fingerprint} as last written
         self._json = JsonStore()          # used only for folders where the database can't be used
         self._json_folders: set = set()
+        self.notice = ""                 # set when the app had to restore from a backup
 
     # ---- locations -------------------------------------------------------
     def _db(self, folder: Path | None = None) -> Path:
@@ -234,6 +236,7 @@ class SqliteStore:
         db = self._db()
         if not db.exists():
             return []
+        self._copy_before_upgrade(db)
         try:
             conn = _connect(db)
             try:
@@ -255,9 +258,42 @@ class SqliteStore:
                 db.replace(db.with_name("notes.corrupt.db"))   # keep it, don't overwrite it
             except OSError:
                 pass
-            return self._from_newest_backup()
+            notes = self._from_newest_backup()
+            if notes:
+                self.notice = (
+                    "The notes database was damaged. It was set aside as notes.corrupt.db and your "
+                    "notes were restored from the newest backup. Changes made after that backup may be missing."
+                )
+            else:
+                self.notice = (
+                    "The notes database was damaged and no backup could be read. It was set aside as "
+                    "notes.corrupt.db. Use Import to restore a backup from the backups folder."
+                )
+            return notes
         self._saved[db] = {n.id: _fingerprint(n) for n in notes}
         return notes
+
+    def _copy_before_upgrade(self, db: Path) -> None:
+        """Keep a copy of an older database before its layout is upgraded (once per version)."""
+        try:
+            conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=5)
+            try:
+                version = conn.execute("PRAGMA user_version").fetchone()[0]
+            finally:
+                conn.close()
+            if 0 < version < DB_SCHEMA_VERSION:
+                folder = db.parent / BACKUP_DIRNAME
+                folder.mkdir(parents=True, exist_ok=True)
+                target = folder / f"notes-before-upgrade-from-v{version}.db"
+                if not target.exists():
+                    shutil.copy2(db, target)
+        except (sqlite3.Error, OSError):
+            pass   # the backup is a bonus: never stop the app from starting
+
+    def engine_label(self) -> str:
+        if notes_dir() in self._json_folders:
+            return "JSON file (SQLite is not available here)"
+        return "SQLite database"
 
     def _from_newest_backup(self) -> list[Note]:
         for path in list_backups():

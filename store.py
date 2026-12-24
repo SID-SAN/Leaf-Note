@@ -46,6 +46,11 @@ class JsonStore:
     def search(self, text: str):
         return None   # no full-text index in the JSON store
 
+    notice = ""
+
+    def engine_label(self) -> str:
+        return "JSON file"
+
     def backups(self) -> list[Path]:
         return list_backups()
 

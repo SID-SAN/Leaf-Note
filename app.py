@@ -27,21 +27,9 @@ from paths import (
     open_folder,
     use_notes_dir,
 )
-from storage import notes_file
 from welcome import welcome_note
 from store import open_store
-from storage import (
-    NOTES_FILENAME,
-    count_notes,
-    load_notes,
-    load_settings,
-    notes_file,
-    save_notes,
-    save_settings,
-    backup_notes,
-    backups_dir,
-    list_backups
-)
+from storage import backups_dir, load_settings, save_settings
 
 SAVE_DELAY = 0.5          # seconds of silence before autosave
 NO_FOLDER = "\x00"         # filter value meaning "notes without a folder"
@@ -107,6 +95,11 @@ class LeafNoteApp:
         else:
             self.show_empty()
         self.apply_layout()
+        notice = getattr(self.store, "notice", "")
+        if notice:   # the notes had to be restored from a backup: say so
+            self.storage_notice = f"{self.storage_notice}\n{notice}" if self.storage_notice else notice
+            self.refresh_storage_info()
+            self._show_message("Your notes were restored from a backup", notice)
 
     # ---------- UI ----------
     def _build_ui(self):
@@ -1322,6 +1315,7 @@ class LeafNoteApp:
             self.storage_notice,
             can_reset=bool(self.settings.data_dir),
             backups=len(self.store.backups()),
+            engine=self.store.engine_label(),
         )
 
     def open_backups_folder(self, e=None):
